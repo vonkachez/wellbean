@@ -1,0 +1,102 @@
+@import 'tailwindcss';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  --font-sans: 'Atkinson Hyperlegible', ui-sans-serif, system-ui, sans-serif;
+  --color-paper: var(--paper);
+  --color-card: var(--card);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-carb: var(--carb);
+  --color-protein: var(--protein);
+  --color-fat: var(--fat);
+  --color-kcal: var(--kcal);
+  --color-warn: var(--warn);
+  --color-over: var(--over);
+  --color-action: var(--action);
+  --color-on-action: var(--on-action);
+}
+
+:root {
+  color-scheme: light;
+  --paper: #efeae2;
+  --card: #fffdf8;
+  --ink: #1a2420;
+  --muted: #3e5149;
+  --line: #e0d8cc;
+  --carb: #0e7044;
+  --protein: #1c567f;
+  --fat: #8d5c0d;
+  --kcal: #a34b34;
+  --warn: #8a5a10;
+  --over: #9d341f;
+  --action: #127848;
+  --on-action: #ffffff;
+}
+
+.dark {
+  color-scheme: dark;
+  --paper: #101412;
+  --card: #1b2420;
+  --ink: #e7f2ec;
+  --muted: #b7c7be;
+  --line: #2c3b34;
+  --carb: #7ddeb4;
+  --protein: #9ed0f5;
+  --fat: #f0c36a;
+  --kcal: #f3b1a0;
+  --warn: #e3b15a;
+  --over: #ffb4a6;
+  --action: #127848;
+  --on-action: #ffffff;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  background: var(--paper);
+  color: var(--ink);
+  -webkit-tap-highlight-color: transparent;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+  font-size: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 3px solid var(--carb);
+  outline-offset: 2px;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+summary {
+  list-style: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
