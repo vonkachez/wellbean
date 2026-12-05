@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { HIDDEN_LABELS, REMINDER_LABELS, type AiProvider } from '../types'
-import { Disclaimer, GhostButton, PrimaryButton } from '../components/ui'
+import { Disclaimer, GhostButton, PrimaryButton, Sheet } from '../components/ui'
 import { go } from '../lib/router'
+import { createBrowserWipeEnv, eraseDeviceData, wipePhraseAccepted } from '../lib/wipe'
 import { useApp } from '../state/store'
 
 export function SettingsScreen() {
@@ -9,6 +10,9 @@ export function SettingsScreen() {
   const settings = app.settings
   const [status, setStatus] = useState('')
   const [confirmReplace, setConfirmReplace] = useState<string | null>(null)
+  const [wipeOpen, setWipeOpen] = useState(false)
+  const [phrase, setPhrase] = useState('')
+  const [erasing, setErasing] = useState(false)
 
   function download(mode: 'data' | 'full') {
     const blob = new Blob([app.exportData(mode)], { type: 'application/json' })
@@ -23,6 +27,23 @@ export function SettingsScreen() {
   async function onFile(file: File) {
     const text = await file.text()
     setConfirmReplace(text)
+  }
+
+  function closeWipe() {
+    if (erasing) return
+    setWipeOpen(false)
+    setPhrase('')
+  }
+
+  async function eraseAll() {
+    if (!wipePhraseAccepted(phrase) || erasing) return
+    setErasing(true)
+    try {
+      await eraseDeviceData(createBrowserWipeEnv())
+    } catch (error: unknown) {
+      setErasing(false)
+      setStatus(error instanceof Error ? error.message : 'Could not delete the data on this device.')
+    }
   }
 
   async function connectPush() {
@@ -220,6 +241,41 @@ export function SettingsScreen() {
         ) : null}
       </section>
       <Disclaimer />
+
+      <section className="space-y-3 rounded-3xl border border-[#9d341f] p-4">
+        <h2 className="text-xl font-bold text-[#9d341f]">Danger zone</h2>
+        <p className="text-sm text-muted">Erase everything WellBean stored on this device and start from onboarding.</p>
+        <button type="button" className="min-h-14 w-full rounded-2xl bg-[#9d341f] px-4 text-lg font-bold text-white" onClick={() => setWipeOpen(true)}>
+          Delete all data
+        </button>
+      </section>
+
+      <Sheet open={wipeOpen} title="Delete all data" onClose={closeWipe}>
+        <p className="text-lg leading-relaxed">This erases your profile, meals, activity, weigh-ins, measurements, lessons, chat history, API keys, webhook secret and settings. All of it is on this device only.</p>
+        <GhostButton className="mt-4 w-full" onClick={() => download('full')}>
+          Export my data (JSON)
+        </GhostButton>
+        <label className="mt-4 block text-sm font-bold text-muted">
+          Type DELETE to confirm
+          <input
+            value={phrase}
+            autoComplete="off"
+            autoCapitalize="characters"
+            spellCheck={false}
+            aria-label="Type DELETE to confirm"
+            className="mt-1 min-h-12 w-full rounded-2xl border border-line bg-card px-3 text-lg text-ink"
+            onChange={(event) => setPhrase(event.target.value)}
+          />
+        </label>
+        <button
+          type="button"
+          className="mt-4 min-h-14 w-full rounded-2xl bg-[#9d341f] px-4 text-lg font-bold text-white disabled:opacity-40"
+          disabled={!wipePhraseAccepted(phrase) || erasing}
+          onClick={() => void eraseAll()}
+        >
+          {erasing ? 'Deleting…' : 'Delete all data'}
+        </button>
+      </Sheet>
     </div>
   )
 }

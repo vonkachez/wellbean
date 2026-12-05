@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { DIETS, type DietId } from '../data/diets'
+import { DIETS, defaultCapFor, type DietId } from '../data/diets'
+import { NetCarbGoal } from '../components/NetCarbGoal'
 import { ACTIVITY_FACTORS } from '../lib/budget'
 import { cmToFeetIn, feetInToCm, kgToLb, lbToKg } from '../lib/format'
 import { todayKey } from '../lib/dates'
@@ -24,7 +25,7 @@ export function Onboarding() {
   const [weightKg, setWeightKg] = useState(lbToKg(180))
   const [goalKg, setGoalKg] = useState(lbToKg(165))
   const [activity, setActivity] = useState<ActivityLevel | null>(null)
-  const [cap, setCap] = useState(20)
+  const [cap, setCap] = useState(defaultCapFor('keto') ?? 20)
   const [diet, setDiet] = useState<DietId>('keto')
   const [saving, setSaving] = useState(false)
   const feet = cmToFeetIn(heightCm)
@@ -128,20 +129,15 @@ export function Onboarding() {
                 className={`block w-full rounded-3xl px-4 py-3 text-left ${diet === item.id ? 'bg-action text-on-action' : 'bg-card'}`}
                 onClick={() => {
                   setDiet(item.id)
-                  if (item.id === 'keto') setCap(20)
-                  if (item.id === 'low-carb') setCap(75)
+                  const nextCap = defaultCapFor(item.id)
+                  if (nextCap != null) setCap(nextCap)
                 }}
               >
                 <div className="text-xl font-bold">{item.name}</div>
                 <div className={`text-sm ${diet === item.id ? 'text-on-action' : 'text-muted'}`}>{item.blurb}</div>
               </button>
             ))}
-            {diet === 'keto' || diet === 'low-carb' ? (
-              <div>
-                <div className="text-4xl font-bold tabular-nums">{cap}g net</div>
-                <input className="w-full accent-action" type="range" min={diet === 'keto' ? 10 : 30} max={diet === 'keto' ? 50 : 150} value={cap} onChange={(event) => setCap(Number(event.target.value))} aria-label="Net carb cap" />
-              </div>
-            ) : null}
+            {diet === 'keto' || diet === 'low-carb' ? <NetCarbGoal diet={diet} value={cap} onChange={setCap} /> : null}
           </div>
         ) : null}
         {step === 6 ? (

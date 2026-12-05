@@ -18,6 +18,13 @@ export function openDatabase(): Promise<IDBPDatabase> {
   return promise
 }
 
+export async function closeDatabase(): Promise<void> {
+  if (!promise) return
+  const db = await promise
+  db.close()
+  promise = null
+}
+
 export async function readAll<T>(store: (typeof LISTS)[number]): Promise<T[]> {
   const db = await openDatabase()
   return (await db.getAll(store)) as T[]

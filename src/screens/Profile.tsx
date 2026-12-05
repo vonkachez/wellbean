@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Settings } from 'lucide-react'
-import { DIETS, dietRules, type DietId } from '../data/diets'
+import { DIETS, defaultCapFor, dietRules, type DietId } from '../data/diets'
+import { NetCarbGoal } from '../components/NetCarbGoal'
 import { bmiOf } from '../lib/budget'
 import { cmToFeetIn, feetInToCm, formatHeight, formatWeight, kgToLb, lbToKg } from '../lib/format'
 import { todayKey } from '../lib/dates'
@@ -54,7 +55,7 @@ export function ProfileScreen() {
         <Row label="Units" value={profile.units === 'lb' ? 'Pounds' : 'Kilograms'} onClick={() => setEdit('units')} />
         <Row label="Activity" value={LEVELS.find((level) => level.id === profile.activity)?.label ?? profile.activity} onClick={() => setEdit('activity')} />
         <Row label="Diet" value={dietRules(profile.diet).name} onClick={() => setEdit('diet')} />
-        {profile.diet === 'keto' || profile.diet === 'low-carb' ? <Row label="Net carbs" value={`${profile.netCarbCap} g`} onClick={() => setEdit('carbs')} /> : null}
+        {profile.diet === 'keto' || profile.diet === 'low-carb' ? <Row label="Net carb goal" value={`${profile.netCarbCap} g`} onClick={() => setEdit('carbs')} /> : null}
         {profile.diet === 'custom' ? <Row label="Custom targets" value={`${profile.customProteinG} g protein`} onClick={() => setEdit('custom')} /> : null}
         <Row label="Started" value={profile.startedAt} onClick={() => setEdit('started')} />
       </div>
@@ -102,8 +103,8 @@ export function ProfileScreen() {
             {DIETS.map((item) => (
               <button key={item.id} type="button" className={`min-h-14 w-full rounded-2xl px-3 text-left font-bold ${profile.diet === item.id ? 'bg-action text-on-action' : 'bg-paper'}`} onClick={() => {
                 const patch: { diet: DietId; netCarbCap?: number } = { diet: item.id }
-                if (item.id === 'keto') patch.netCarbCap = 20
-                if (item.id === 'low-carb') patch.netCarbCap = 75
+                const nextCap = defaultCapFor(item.id)
+                if (nextCap != null) patch.netCarbCap = nextCap
                 void app.updateProfile(patch)
               }}>
                 {item.name}
@@ -118,11 +119,8 @@ export function ProfileScreen() {
             <Stepper label="Fat, 0 fills the rest" value={profile.customFatG} min={0} max={250} step={5} suffix="g" onChange={(customFatG) => void app.updateProfile({ customFatG })} />
           </div>
         ) : null}
-        {edit === 'carbs' ? (
-          <div>
-            <div className="text-5xl font-bold tabular-nums">{profile.netCarbCap} g</div>
-            <input type="range" min={10} max={50} value={profile.netCarbCap} className="mt-4 w-full accent-action" aria-label="Net carb cap" onChange={(event) => void app.updateProfile({ netCarbCap: Number(event.target.value) })} />
-          </div>
+        {edit === 'carbs' && (profile.diet === 'keto' || profile.diet === 'low-carb') ? (
+          <NetCarbGoal diet={profile.diet} value={profile.netCarbCap} onChange={(netCarbCap) => void app.updateProfile({ netCarbCap })} />
         ) : null}
         {edit === 'started' ? (
           <label className="block font-bold">
