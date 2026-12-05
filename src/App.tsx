@@ -3,6 +3,7 @@ import { ChartColumn, House, MessageCircle, PenLine, Refrigerator, User } from '
 import { BeanMark } from './components/BeanMark'
 import { UpdateBanner } from './components/InstallCard'
 import { subscribeRefresh, applyUpdate } from './lib/pwa'
+import { WIPE_NOTE_KEY } from './lib/wipe'
 import { InputBar } from './components/InputBar'
 import { runReminderCheck } from './lib/reminderRunner'
 import { go, useRoute } from './lib/router'
@@ -69,28 +70,45 @@ function Shell() {
     return () => window.clearTimeout(id)
   }, [toast])
 
+  const wipeNote = useWipeNote()
+
   if (!app.ready) {
     return (
-      <div className="grid min-h-dvh place-items-center px-6 text-center">
-        <div>
-          <BeanMark size={72} className="mx-auto" />
-          <div className="mt-3 text-4xl font-bold">WellBean</div>
-          <p className="mt-2 text-muted">Opening your day…</p>
+      <>
+        <div className="grid min-h-dvh place-items-center px-6 text-center">
+          <div>
+            <BeanMark size={72} className="mx-auto" />
+            <div className="mt-3 text-4xl font-bold">WellBean</div>
+            <p className="mt-2 text-muted">Opening your day…</p>
+          </div>
         </div>
-      </div>
+        <WipeNote text={wipeNote} />
+      </>
     )
   }
   if (app.error) {
-    return <div className="mx-auto max-w-[480px] p-6 text-lg">{app.error} WellBean needs local storage on this device.</div>
+    return (
+      <>
+        <div className="mx-auto max-w-[480px] p-6 text-lg">{app.error} WellBean needs local storage on this device.</div>
+        <WipeNote text={wipeNote} />
+      </>
+    )
   }
-  if (!app.profile) return <Onboarding />
+  if (!app.profile) {
+    return (
+      <>
+        <Onboarding />
+        <WipeNote text={wipeNote} />
+      </>
+    )
+  }
 
   const showBar = route === '/' || route.startsWith('/log')
   const activeDate = route.startsWith('/log') ? logDate : todayKey()
 
   return (
     <div className="min-h-dvh bg-paper text-ink">
-      <div className="mx-auto min-h-dvh max-w-[480px] px-4 pb-40 pt-4">
+      <div className="mx-auto min-h-dvh max-w-[480px] px-4 pb-[calc(10rem+env(safe-area-inset-bottom))] pt-4">
         <main>
           {route === '/' ? <Home onOpenLesson={() => go('/lesson')} /> : null}
           {route.startsWith('/log') ? <LogScreen date={logDate} onDate={setLogDate} /> : null}
@@ -118,7 +136,32 @@ function Shell() {
       </nav>
       {updateReady ? <UpdateBanner onUpdate={() => void applyUpdate()} /> : null}
       {toast ? <div className="fixed bottom-36 left-1/2 z-40 w-[min(440px,calc(100%-2rem))] -translate-x-1/2 rounded-2xl bg-ink px-4 py-3 text-paper">{toast}</div> : null}
+      <WipeNote text={wipeNote} />
       {draft ? <ResolveSheet text={draft} date={activeDate} onClose={() => setDraft(null)} onDone={setToast} /> : null}
+    </div>
+  )
+}
+
+function useWipeNote(): string {
+  const [note, setNote] = useState('')
+  useEffect(() => {
+    try {
+      const stored = sessionStorage.getItem(WIPE_NOTE_KEY)
+      if (!stored) return
+      sessionStorage.removeItem(WIPE_NOTE_KEY)
+      setNote(stored)
+    } catch {
+      // Private mode can block session storage. The wipe already reloaded.
+    }
+  }, [])
+  return note
+}
+
+function WipeNote({ text }: { text: string }) {
+  if (!text) return null
+  return (
+    <div role="status" className="fixed left-1/2 top-[max(0.75rem,env(safe-area-inset-top))] z-[90] w-[min(440px,calc(100%-1.5rem))] -translate-x-1/2 rounded-2xl bg-ink px-4 py-3 text-paper">
+      {text}
     </div>
   )
 }

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { HIDDEN_LABELS, REMINDER_LABELS, type AiProvider } from '../types'
 import { Disclaimer, GhostButton, PrimaryButton, Sheet } from '../components/ui'
 import { go } from '../lib/router'
-import { createBrowserWipeEnv, eraseDeviceData, wipePhraseAccepted } from '../lib/wipe'
+import { createBrowserWipeEnv, eraseDeviceData } from '../lib/wipe'
 import { useApp } from '../state/store'
 
 export function SettingsScreen() {
@@ -11,7 +11,6 @@ export function SettingsScreen() {
   const [status, setStatus] = useState('')
   const [confirmReplace, setConfirmReplace] = useState<string | null>(null)
   const [wipeOpen, setWipeOpen] = useState(false)
-  const [phrase, setPhrase] = useState('')
   const [erasing, setErasing] = useState(false)
 
   function download(mode: 'data' | 'full') {
@@ -32,18 +31,12 @@ export function SettingsScreen() {
   function closeWipe() {
     if (erasing) return
     setWipeOpen(false)
-    setPhrase('')
   }
 
-  async function eraseAll() {
-    if (!wipePhraseAccepted(phrase) || erasing) return
+  function eraseAll() {
+    if (erasing) return
     setErasing(true)
-    try {
-      await eraseDeviceData(createBrowserWipeEnv())
-    } catch (error: unknown) {
-      setErasing(false)
-      setStatus(error instanceof Error ? error.message : 'Could not delete the data on this device.')
-    }
+    void eraseDeviceData(createBrowserWipeEnv())
   }
 
   async function connectPush() {
@@ -250,30 +243,42 @@ export function SettingsScreen() {
         </button>
       </section>
 
-      <Sheet open={wipeOpen} title="Delete all data" onClose={closeWipe}>
-        <p className="text-lg leading-relaxed">This erases your profile, meals, activity, weigh-ins, measurements, lessons, chat history, API keys, webhook secret and settings. All of it is on this device only.</p>
-        <GhostButton className="mt-4 w-full" onClick={() => download('full')}>
-          Export my data (JSON)
-        </GhostButton>
-        <label className="mt-4 block text-sm font-bold text-muted">
-          Type DELETE to confirm
-          <input
-            value={phrase}
-            autoComplete="off"
-            autoCapitalize="characters"
-            spellCheck={false}
-            aria-label="Type DELETE to confirm"
-            className="mt-1 min-h-12 w-full rounded-2xl border border-line bg-card px-3 text-lg text-ink"
-            onChange={(event) => setPhrase(event.target.value)}
-          />
-        </label>
-        <button
-          type="button"
-          className="mt-4 min-h-14 w-full rounded-2xl bg-[#9d341f] px-4 text-lg font-bold text-white disabled:opacity-40"
-          disabled={!wipePhraseAccepted(phrase) || erasing}
-          onClick={() => void eraseAll()}
-        >
-          {erasing ? 'Deleting…' : 'Delete all data'}
+      <Sheet
+        open={wipeOpen}
+        title="Delete all data"
+        onClose={closeWipe}
+        footer={
+          erasing ? (
+            <div role="status" className="flex min-h-14 items-center justify-center gap-3 text-lg font-bold">
+              <span className="inline-block h-6 w-6 animate-spin rounded-full border-4 border-line border-t-[#9d341f]" aria-hidden />
+              Erasing…
+            </div>
+          ) : (
+            <>
+              <button type="button" className="min-h-14 w-full rounded-2xl bg-[#9d341f] px-4 text-lg font-bold text-white" onClick={eraseAll}>
+                Yes, delete everything
+              </button>
+              <button type="button" className="min-h-14 w-full rounded-2xl border border-line bg-card px-4 text-lg font-bold text-ink" onClick={closeWipe}>
+                Cancel
+              </button>
+            </>
+          )
+        }
+      >
+        <p className="text-lg leading-relaxed">This erases the following, on this device only:</p>
+        <ul className="mt-3 list-disc space-y-1 pl-5 text-lg">
+          <li>Profile</li>
+          <li>Meals</li>
+          <li>Activity</li>
+          <li>Weigh-ins</li>
+          <li>Measurements</li>
+          <li>Lessons</li>
+          <li>Chat history</li>
+          <li>API keys</li>
+          <li>Webhook secret and settings</li>
+        </ul>
+        <button type="button" className="mt-4 min-h-12 font-bold text-carb underline" onClick={() => download('full')}>
+          Export my data first
         </button>
       </Sheet>
     </div>

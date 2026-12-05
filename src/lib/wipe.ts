@@ -1,11 +1,15 @@
 import { closeDatabase } from '../state/db'
 
-export const WIPE_PHRASE = 'DELETE'
 export const APP_DATABASE = 'wellbean'
 export const REMINDER_SYNC_TAG = 'wellbean-reminders'
+export const WIPE_NOTE_KEY = 'wellbean-wipe-note'
+export const WIPE_STEP_TIMEOUT_MS = 2000
 
-export function wipePhraseAccepted(phrase: string): boolean {
-  return phrase === WIPE_PHRASE
+export type WipeFailure = { step: string; reason: string }
+
+export function wipeFailureMessage(failures: WipeFailure[]): string {
+  const steps = [...new Set(failures.map((failure) => failure.step))]
+  return `Couldn't clear: ${steps.join(', ')}.`
 }
 
 /** IndexedDB is per origin. On github.io that origin is shared, so only this app's databases go. */
@@ -26,6 +30,7 @@ export type ServiceRegistration = {
 
 export type WipeEnv = {
   closeAppDatabase: () => Promise<void>
+  clearObjectStores: () => Promise<void>
   databaseNames: () => Promise<string[]>
   deleteDatabase: (name: string) => Promise<void>
   clearLocalStorage: () => void
@@ -33,33 +38,85 @@ export type WipeEnv = {
   cacheKeys: () => Promise<string[]>
   deleteCache: (name: string) => Promise<boolean>
   registrations: () => Promise<ServiceRegistration[]>
+  rememberFailures?: (message: string) => void
   reload: () => void
+  stepTimeoutMs?: number
 }
 
-export async function eraseDeviceData(env: WipeEnv): Promise<void> {
-  await env.closeAppDatabase()
-  const registrations = await env.registrations()
+function attempt<T>(label: string, task: () => Promise<T> | T, ms: number, failures: WipeFailure[], fallback: T): Promise<T> {
+  return new Promise((resolve) => {
+    let settled = false
+    const finish = (value: T) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve(value)
+    }
+    const fail = (reason: string) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      failures.push({ step: label, reason })
+      resolve(fallback)
+    }
+    const timer = setTimeout(() => fail('timed out'), ms)
+    Promise.resolve()
+      .then(task)
+      .then((value) => finish(value))
+      .catch((error: unknown) => fail(error instanceof Error ? error.message : 'failed'))
+  })
+}
+
+export async function eraseDeviceData(env: WipeEnv): Promise<WipeFailure[]> {
+  const ms = env.stepTimeoutMs ?? WIPE_STEP_TIMEOUT_MS
+  const failures: WipeFailure[] = []
+  const run = <T>(label: string, task: () => Promise<T> | T, fallback: T) => attempt(label, task, ms, failures, fallback)
+
+  await run('database connection', () => env.closeAppDatabase(), undefined)
+  const registrations = await run('service worker', () => env.registrations(), [])
   for (const registration of registrations) {
-    await registration.unsubscribePush()
-    await registration.closeNotifications()
-    await registration.cancelScheduledSync()
+    await run('push subscription', () => registration.unsubscribePush(), undefined)
+    await run('notifications', () => registration.closeNotifications(), undefined)
+    await run('scheduled reminders', () => registration.cancelScheduledSync(), undefined)
   }
-  for (const key of await env.cacheKeys()) {
-    await env.deleteCache(key)
+  const caches = await run('cache list', () => env.cacheKeys(), [])
+  for (const key of caches) {
+    await run(`cache ${key}`, () => env.deleteCache(key), false)
   }
   for (const registration of registrations) {
-    await registration.unregister()
+    await run('service worker', () => registration.unregister(), false)
   }
-  for (const name of appDatabaseNames(await env.databaseNames())) {
-    await env.deleteDatabase(name)
+  await run('stored data', () => env.clearObjectStores(), undefined)
+  const names = await run('database list', () => env.databaseNames(), [])
+  for (const name of appDatabaseNames(names)) {
+    await run(`database ${name}`, () => env.deleteDatabase(name), undefined)
   }
-  env.clearLocalStorage()
-  env.clearSessionStorage()
-  env.reload()
+  await run('local storage', () => env.clearLocalStorage(), undefined)
+  await run('session storage', () => env.clearSessionStorage(), undefined)
+  if (failures.length && env.rememberFailures) {
+    try {
+      env.rememberFailures(wipeFailureMessage(failures))
+    } catch {
+      // The reload still happens. A note that cannot be saved is not a reason to stay here.
+    }
+  }
+  try {
+    env.reload()
+  } catch {
+    failures.push({ step: 'reload', reason: 'failed' })
+  }
+  return failures
 }
 
 type PeriodicRegistration = ServiceWorkerRegistration & {
   periodicSync?: { unregister: (tag: string) => Promise<void> }
+}
+
+export function appBaseHref(): string {
+  const url = new URL(import.meta.env.BASE_URL, window.location.href)
+  url.hash = ''
+  url.search = ''
+  return url.href
 }
 
 function appScopePrefix(): string {
@@ -91,17 +148,66 @@ async function toRegistration(registration: ServiceWorkerRegistration): Promise<
 }
 
 function deleteNamedDatabase(name: string): Promise<void> {
-  return new Promise((resolve) => {
-    const request = indexedDB.deleteDatabase(name)
-    const timer = window.setTimeout(resolve, 1500)
-    const done = () => {
-      window.clearTimeout(timer)
-      resolve()
+  return new Promise((resolve, reject) => {
+    let request: IDBOpenDBRequest
+    try {
+      request = indexedDB.deleteDatabase(name)
+    } catch (error) {
+      reject(error instanceof Error ? error : new Error('failed'))
+      return
     }
-    request.onsuccess = done
-    request.onerror = done
-    request.onblocked = () => {
-      // Another tab may still hold the database. Reload anyway after the timeout.
+    request.onsuccess = () => resolve()
+    request.onerror = () => resolve()
+    request.onblocked = () => resolve()
+  })
+}
+
+function clearNamedStores(name: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    let request: IDBOpenDBRequest
+    try {
+      request = indexedDB.open(name)
+    } catch (error) {
+      reject(error instanceof Error ? error : new Error('failed'))
+      return
+    }
+    const giveUp = (reason: string) => {
+      try {
+        request.result?.close()
+      } catch {
+        // The connection may never have opened.
+      }
+      reject(new Error(reason))
+    }
+    request.onerror = () => giveUp('failed')
+    request.onblocked = () => giveUp('blocked')
+    request.onsuccess = () => {
+      const db = request.result
+      const names = [...db.objectStoreNames]
+      if (names.length === 0) {
+        db.close()
+        resolve()
+        return
+      }
+      try {
+        const tx = db.transaction(names, 'readwrite')
+        for (const store of names) tx.objectStore(store).clear()
+        tx.oncomplete = () => {
+          db.close()
+          resolve()
+        }
+        tx.onerror = () => {
+          db.close()
+          resolve()
+        }
+        tx.onabort = () => {
+          db.close()
+          resolve()
+        }
+      } catch (error) {
+        db.close()
+        reject(error instanceof Error ? error : new Error('failed'))
+      }
     }
   })
 }
@@ -109,6 +215,7 @@ function deleteNamedDatabase(name: string): Promise<void> {
 export function createBrowserWipeEnv(): WipeEnv {
   return {
     closeAppDatabase: () => closeDatabase(),
+    clearObjectStores: () => clearNamedStores(APP_DATABASE),
     async databaseNames() {
       if (!indexedDB.databases) return []
       const rows = await indexedDB.databases()
@@ -135,8 +242,11 @@ export function createBrowserWipeEnv(): WipeEnv {
       const ours = all.filter((registration) => belongsToApp(registration.scope))
       return Promise.all(ours.map((registration) => toRegistration(registration)))
     },
+    rememberFailures(message) {
+      sessionStorage.setItem(WIPE_NOTE_KEY, message)
+    },
     reload() {
-      window.location.reload()
+      window.location.replace(appBaseHref())
     },
   }
 }

@@ -23,11 +23,13 @@ export function Sheet({
   title,
   onClose,
   children,
+  footer,
 }: {
   open: boolean
   title: string
   onClose: () => void
   children: ReactNode
+  footer?: ReactNode
 }) {
   useEffect(() => {
     if (!open) return
@@ -39,21 +41,23 @@ export function Sheet({
   }, [open, onClose])
   if (!open) return null
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/40" onClick={onClose}>
+    <div className="fixed inset-0 z-[80] flex items-end justify-center bg-ink/40" onClick={onClose}>
       <div
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="max-h-[92vh] w-full max-w-[480px] overflow-auto rounded-t-3xl bg-card p-5 pb-8 shadow-xl"
+        className="pointer-events-auto flex max-h-[100dvh] w-full max-w-[480px] flex-col overflow-hidden rounded-t-3xl bg-card shadow-xl"
+        style={{ paddingBottom: 'env(safe-area-inset-bottom)', touchAction: 'manipulation' }}
         onClick={(event) => event.stopPropagation()}
       >
-        <div className="mb-4 flex items-center justify-between gap-3">
+        <div className="flex shrink-0 items-center justify-between gap-3 px-5 pt-5">
           <h2 className="text-2xl font-bold">{title}</h2>
           <button type="button" className="min-h-12 min-w-12 rounded-full text-2xl" onClick={onClose} aria-label="Close">
             ×
           </button>
         </div>
-        {children}
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4">{children}</div>
+        {footer ? <div className="shrink-0 space-y-3 px-5 pb-5 pt-2">{footer}</div> : null}
       </div>
     </div>
   )
