@@ -4,6 +4,7 @@ import { BeanMark } from './components/BeanMark'
 import { UpdateBanner } from './components/InstallCard'
 import { subscribeRefresh, applyUpdate } from './lib/pwa'
 import { WIPE_NOTE_KEY } from './lib/wipe'
+import { useCoachRelay } from './lib/useCoachRelay'
 import { InputBar } from './components/InputBar'
 import { runReminderCheck } from './lib/reminderRunner'
 import { go, useRoute } from './lib/router'
@@ -71,6 +72,7 @@ function Shell() {
   }, [toast])
 
   const wipeNote = useWipeNote()
+  useCoachRelay(app.ready && Boolean(app.profile), app.replyChannel, app.recordSpecialistReply)
 
   if (!app.ready) {
     return (

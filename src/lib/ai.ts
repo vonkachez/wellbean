@@ -57,6 +57,29 @@ Use only numbers present in the context. Do not invent labs, medicines, or diagn
 
 const QUESTION_SYSTEM = `Answer in plain language for an adult with ADHD. Respect their diet preset in the context. 80 to 140 words. Use only the numbers in the context. If they ask how much of a food, the app already computed the portion separately, so do not invent a different gram amount. No preamble. Not medical advice. Say to check with a doctor if the question is about medicine, blood pressure, or blood sugar.`
 
+export const QUICK_AI_SYSTEM = `You are a nutrition assistant in a food log. Answer in short sentences for one adult. Respect the diet preset in the context JSON. Use only numbers from that context. You are not a named personal coach. Not medical advice. If they describe chest pain, trouble breathing, fainting, or suicidal thoughts, tell them to get medical care now.`
+
+export function consumeSseChunk(pending: string, chunk: string): { pending: string; deltas: string[] } {
+  const combined = pending + chunk
+  const lines = combined.split('\n')
+  const rest = lines.pop() ?? ''
+  const deltas: string[] = []
+  for (const line of lines) {
+    const trimmed = line.trim()
+    if (!trimmed.startsWith('data:')) continue
+    const data = trimmed.slice(5).trim()
+    if (!data || data === '[DONE]') continue
+    try {
+      const json = JSON.parse(data) as { choices?: { delta?: { content?: string } }[] }
+      const bit = json.choices?.[0]?.delta?.content
+      if (bit) deltas.push(bit)
+    } catch {
+      // A broken SSE line is skipped. The next chunk can continue.
+    }
+  }
+  return { pending: rest, deltas }
+}
+
 export function parseModelJson(text: string): unknown {
   const trimmed = text.trim()
   const fence = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/)
@@ -76,6 +99,49 @@ export function asLesson(value: unknown): LessonDraft {
   const tldr = Array.isArray(row.tldr) ? row.tldr.filter((item): item is string => typeof item === 'string' && item.trim().length > 0).slice(0, 5) : []
   if (!topic || !why || !body || tldr.length < 3) throw new Error('Lesson JSON was missing topic, why, body, or bullets')
   return { topic, why, body, tldr }
+}
+
+export async function streamProviderChat(
+  settings: Settings,
+  messages: { role: 'system' | 'user' | 'assistant'; content: string }[],
+  onDelta: (text: string) => void,
+): Promise<string | null> {
+  let base = ''
+  let key = ''
+  let model = ''
+  if (settings.aiProvider === 'grok' && settings.grokApiKey.trim()) {
+    base = 'https://api.x.ai/v1'
+    key = settings.grokApiKey.trim()
+    model = settings.grokModel.trim() || 'grok-4.7'
+  } else if (settings.aiProvider === 'openai' && settings.openaiApiKey.trim()) {
+    base = (settings.openaiBaseUrl.trim() || 'https://api.openai.com/v1').replace(/\/$/, '')
+    key = settings.openaiApiKey.trim()
+    model = settings.openaiModel.trim() || 'gpt-4o-mini'
+  } else {
+    return null
+  }
+  const response = await fetch(`${base}/chat/completions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+    body: JSON.stringify({ model, temperature: 0.4, stream: true, messages }),
+    signal: AbortSignal.timeout(40000),
+  })
+  if (!response.ok || !response.body) throw new Error(`AI HTTP ${response.status}`)
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let pending = ''
+  let full = ''
+  for (;;) {
+    const step = await reader.read()
+    if (step.done) break
+    const parsed = consumeSseChunk(pending, decoder.decode(step.value, { stream: true }))
+    pending = parsed.pending
+    if (parsed.deltas.length) {
+      full += parsed.deltas.join('')
+      onDelta(full)
+    }
+  }
+  return full.trim() || null
 }
 
 async function chatComplete(
