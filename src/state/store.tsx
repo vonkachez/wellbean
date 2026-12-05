@@ -43,6 +43,7 @@ import {
   type Profile,
   type PushSub,
   type ChatMessage,
+  type LearnedFood,
   type Question,
   type Settings,
   type WeighIn,
@@ -66,6 +67,7 @@ type StoreApi = {
   questions: Question[]
   chat: ChatMessage[]
   quickChat: ChatMessage[]
+  learnedFoods: LearnedFood[]
   replyChannel: ReplyChannel | null
   conversationId: string
   adaptation: Adaptation
@@ -111,6 +113,8 @@ type StoreApi = {
   recordSpecialistReply: (input: { ntfyId: string; reply: ChatReply }) => Promise<boolean>
   resetReplyChannel: () => Promise<void>
   clearChat: (which: 'specialist' | 'quick') => Promise<void>
+  saveLearnedFood: (food: LearnedFood) => Promise<void>
+  deleteLearnedFood: (id: string) => Promise<void>
   sendQuick: (text: string) => Promise<void>
   requestAppChange: (text: string) => Promise<void>
   refreshCoach: () => Promise<string>
@@ -148,6 +152,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [questions, setQuestions] = useState<Question[]>([])
   const [chat, setChat] = useState<ChatMessage[]>([])
   const [quickChat, setQuickChat] = useState<ChatMessage[]>([])
+  const [learnedFoods, setLearnedFoods] = useState<LearnedFood[]>([])
   const [replyChannel, setReplyChannel] = useState<ReplyChannel | null>(null)
   const [conversationId, setConversationId] = useState('')
   const [adaptation, setAdaptation] = useState<Adaptation>(defaultAdaptation())
@@ -231,7 +236,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     void (async () => {
       try {
         const database = await db()
-        const [storedProfile, storedSettings, storedAdaptation, storedCoach, storedDismissed, storedConversation, storedChannel, mealRows, activityRows, weighRows, measureRows, wellnessRows, fridgeRows, favoriteRows, lessonRows, questionRows, chatRows, quickRows] = await Promise.all([
+        const [storedProfile, storedSettings, storedAdaptation, storedCoach, storedDismissed, storedConversation, storedChannel, mealRows, activityRows, weighRows, measureRows, wellnessRows, fridgeRows, favoriteRows, lessonRows, questionRows, chatRows, quickRows, learnedRows] = await Promise.all([
           database.get('kv', 'profile') as Promise<Profile | undefined>,
           database.get('kv', 'settings') as Promise<Settings | undefined>,
           database.get('kv', 'adaptation') as Promise<Adaptation | undefined>,
@@ -250,6 +255,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           readAll<Question>('questions'),
           readAll<ChatMessage>('chat'),
           readAll<ChatMessage>('quickChat'),
+          readAll<LearnedFood>('learnedFoods'),
         ])
         if (cancel) return
         const nextSettings = { ...defaultSettings(), ...storedSettings, reminders: { ...defaultSettings().reminders, ...storedSettings?.reminders }, hidden: { ...defaultSettings().hidden, ...storedSettings?.hidden } }
@@ -335,6 +341,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setQuestions(questionRows)
         setChat(chatRows)
         setQuickChat(quickRows)
+        setLearnedFoods(learnedRows)
         setReplyChannel(storedChannel ?? null)
         setConversationId(nextConversation)
         setReady(true)
@@ -483,6 +490,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       questions,
       chat,
       quickChat,
+      learnedFoods,
       replyChannel,
       conversationId,
       adaptation,
@@ -888,6 +896,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         await database.put('kv', paired, 'replyChannel')
         setReplyChannel(paired)
       },
+      async saveLearnedFood(food) {
+        const database = await db()
+        const current = learnedFoods.find((item) => item.id === food.id)
+        const next = current ? { ...food, queries: [...new Set([...current.queries, ...food.queries])] } : food
+        await database.put('learnedFoods', next)
+        setLearnedFoods((prev) => [...prev.filter((item) => item.id !== next.id), next])
+      },
+      async deleteLearnedFood(id) {
+        const database = await db()
+        await database.delete('learnedFoods', id)
+        setLearnedFoods((prev) => prev.filter((item) => item.id !== id))
+      },
       async clearChat(which) {
         const database = await db()
         if (which === 'quick') {
@@ -1025,6 +1045,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             questions,
             chat,
             quickChat,
+            learnedFoods,
             replyChannel: mode === 'full' ? replyChannel : null,
             adaptation,
             coach: mode === 'full' ? coach : { ...coach, adjustments: coach.adjustments },
@@ -1048,13 +1069,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           questions: Question[]
           chat: ChatMessage[]
           quickChat: ChatMessage[]
+          learnedFoods: LearnedFood[]
           replyChannel: ReplyChannel | null
           adaptation: Adaptation
           coach: CoachState
         }>
         if (!data.profile) throw new Error('That file is not a WellBean backup.')
         const database = await db()
-        const stores = ['meals', 'activities', 'weighIns', 'measurements', 'wellness', 'fridge', 'favorites', 'lessons', 'questions', 'chat', 'quickChat', 'outbox'] as const
+        const stores = ['meals', 'activities', 'weighIns', 'measurements', 'wellness', 'fridge', 'favorites', 'lessons', 'questions', 'chat', 'quickChat', 'learnedFoods', 'outbox'] as const
         for (const name of stores) await database.clear(name)
         const putAll = async (name: (typeof stores)[number], rows: { id: string }[] | undefined) => {
           for (const row of rows ?? []) await database.put(name, row)
@@ -1070,6 +1092,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         await putAll('questions', data.questions)
         await putAll('chat', data.chat)
         await putAll('quickChat', data.quickChat)
+        await putAll('learnedFoods', data.learnedFoods)
         if (data.replyChannel) await database.put('kv', data.replyChannel, 'replyChannel')
         const nextSettings = { ...defaultSettings(), ...settings, ...data.settings }
         const nextAdaptation = { ...defaultAdaptation(), ...data.adaptation }
@@ -1093,6 +1116,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setQuestions(data.questions ?? [])
         setChat(data.chat ?? [])
         setQuickChat(data.quickChat ?? [])
+        setLearnedFoods(data.learnedFoods ?? [])
         if (data.replyChannel) setReplyChannel(data.replyChannel)
       },
       async sendDailySummary(date) {
@@ -1126,7 +1150,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
     // The object closes over the latest state on purpose.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, error, profile, settings, meals, activities, weighIns, measurements, wellness, fridge, favorites, lessons, questions, chat, quickChat, replyChannel, conversationId, adaptation, coach, dismissedNudges])
+  }, [ready, error, profile, settings, meals, activities, weighIns, measurements, wellness, fridge, favorites, lessons, questions, chat, quickChat, learnedFoods, replyChannel, conversationId, adaptation, coach, dismissedNudges])
 
   return <Ctx.Provider value={api}>{children}</Ctx.Provider>
 }

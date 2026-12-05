@@ -131,7 +131,7 @@ function MealEditor({ meal, onClose }: { meal: Meal; onClose: () => void }) {
         const portion = scalePer100(item.per100, item.grams)
         return (
           <div key={item.id} className="rounded-2xl bg-paper p-3">
-            <div className="font-bold">{item.name}</div>
+            <div className="font-bold">{item.name} {item.source === 'ai' ? <span className="ml-1 rounded-full bg-card px-2 py-0.5 text-xs font-bold text-muted">AI</span> : null}</div>
             <input type="range" min={0} max={Math.max(400, item.grams)} value={item.grams} className="w-full accent-action" aria-label={`${item.name} grams`} onChange={(event) => {
               const grams = Number(event.target.value)
               const items = current.items.map((row) => (row.id === item.id ? { ...row, grams } : row))

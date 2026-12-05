@@ -13,6 +13,7 @@ import { hasParserKey, parseMealWithAi } from '../lib/aiParse'
 import { clarificationChips, gramsFromMeasure, unitChoices, unitKindFor } from '../lib/portionUnits'
 import { resolveLocal } from '../lib/resolve'
 import { searchUsda } from '../lib/usda'
+import { foodKey, lookupFood, requestGrokFood, usdaIsConfident } from '../lib/foodLookup'
 import { nowTime } from '../lib/dates'
 import { uid } from '../lib/number'
 import { GhostButton, PrimaryButton, Sheet } from '../components/ui'
@@ -36,39 +37,49 @@ export function ResolveSheet({ text, date, onClose, onDone }: { text: string; da
 
   useEffect(() => {
     if (initial.kind !== 'food' && initial.kind !== 'mixed') return
-    if (!hasParserKey(app.settings)) {
-      setParseNote('Add your Grok key in Settings for smarter logging.')
-      return
-    }
-    let cancel = false
-    setReading(true)
-    void parseMealWithAi(text, app.settings).then((parsed) => {
-      if (cancel) return
-      if (parsed?.length) setItems(parsed)
-      else setParseNote('Add your Grok key in Settings for smarter logging.')
-      setReading(false)
-    })
-    return () => {
-      cancel = true
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [text])
-
-  useEffect(() => {
-    const pending = items.filter((item) => !item.per100 || item.confidence < 0.72)
-    if (!pending.length) return
     let cancel = false
     void (async () => {
-      for (const item of pending) {
-        const found = await searchUsda(item.query, app.settings.usdaKey)
-        if (cancel || !found) continue
-        setItems((prev) =>
-          prev.map((row) =>
-            row.key === item.key && (!row.per100 || row.confidence < 0.72)
-              ? { ...row, name: found.name, per100: found.per100, source: 'usda', foodId: null, confidence: 0.8 }
-              : row,
-          ),
-        )
+      let working = initial.items
+      if (!hasParserKey(app.settings)) setParseNote('Add your Grok key in Settings for smarter logging.')
+      else {
+        setReading(true)
+        const parsed = await parseMealWithAi(text, app.settings)
+        if (cancel) return
+        if (parsed?.length) working = parsed
+        else setParseNote('Add your Grok key in Settings for smarter logging.')
+        setItems(working)
+        setReading(false)
+      }
+      for (const item of working) {
+        if (item.per100 && item.source === 'offline' && item.confidence >= 0.72) continue
+        const hit = await lookupFood(item.query || item.name, {
+          learned: (query) => app.learnedFoods.find((food) => food.id === foodKey(query) || food.queries.some((entry) => foodKey(entry) === foodKey(query))) ?? null,
+          offline: (query) => {
+            const top = searchFoods(query, 1)[0]
+            if (!top) return null
+            return { id: top.food.id, name: top.food.name, per100: top.food.per100, score: top.score, hasPortions: Object.keys(top.food.units).length > 0 }
+          },
+          usda: async (query) => {
+            const found = await searchUsda(query, app.settings.usdaKey)
+            if (!found) return null
+            return { name: found.name, per100: found.per100, confident: usdaIsConfident(query, found.name) }
+          },
+          grok: (query, correction) => requestGrokFood(app.settings, query, correction),
+          hasKey: hasParserKey(app.settings),
+        })
+        if (cancel || !hit) continue
+        if (hit.save) await app.saveLearnedFood(hit.save)
+        setItems((prev) => prev.map((row) => row.key === item.key ? {
+          ...row,
+          name: hit.name,
+          per100: hit.per100,
+          source: hit.source === 'ai' ? 'ai' : hit.source === 'usda' ? 'usda' : 'offline',
+          estimate: hit.source === 'ai',
+          confidence: hit.confidence,
+          portions: hit.portions,
+          densityGPerMl: hit.densityGPerMl,
+          foodId: hit.source === 'offline' ? row.foodId : null,
+        } : row))
       }
     })()
     return () => {
@@ -236,7 +247,7 @@ function ItemEditor({ item, onChange, onRemove }: { item: DraftItem; onChange: (
         <div className="min-w-0 flex-1">
           <label className="sr-only" htmlFor={`name-${item.key}`}>Food name</label>
           <input id={`name-${item.key}`} value={item.name} className="w-full bg-transparent text-lg font-bold outline-none" onChange={(event) => onChange({ ...item, name: event.target.value })} />
-          <div className="text-sm text-muted">{item.estimate ? 'Estimate' : item.source === 'usda' ? 'USDA' : item.source === 'offline' ? 'Offline table' : 'Needs numbers'}</div>
+          <div className="text-sm text-muted">{item.source === 'ai' ? 'AI' : item.estimate ? 'Estimate' : item.source === 'usda' ? 'USDA' : item.source === 'offline' ? 'Offline table' : 'Needs numbers'}</div>
         </div>
         <button type="button" className="min-h-10 px-2 text-sm font-bold text-over" onClick={onRemove}>
           Remove
@@ -247,6 +258,15 @@ function ItemEditor({ item, onChange, onRemove }: { item: DraftItem; onChange: (
         <input id={`amount-${item.key}`} inputMode="decimal" value={item.quantity} className="min-h-12 w-24 rounded-2xl border border-line bg-card px-3 text-2xl font-bold" onChange={(event) => onChange(withMeasure(item, Number(event.target.value) || 0, item.unit))} />
         <div className="text-lg font-bold">{unitLabel}</div>
       </div>
+      {item.portions && item.portions.length > 0 ? (
+        <div className="mt-2 flex flex-wrap gap-2">
+          {item.portions.map((portion) => (
+            <button key={portion.label} type="button" className="min-h-10 rounded-full bg-card px-3 text-sm font-bold" onClick={() => onChange({ ...item, grams: portion.grams, quantity: portion.grams, unit: 'g', unitKind: 'mass' })}>
+              {portion.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
       <div className="mt-2 flex flex-wrap gap-2">
         {choices.map((choice) => (
           <button key={choice.unit} type="button" className={`min-h-10 rounded-full px-3 text-sm font-bold ${item.unit === choice.unit ? 'bg-action text-on-action' : 'bg-card'}`} onClick={() => onChange(withMeasure(item, item.quantity, choice.unit))}>

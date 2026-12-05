@@ -246,6 +246,23 @@ export function SettingsScreen() {
           </div>
         ) : null}
       </section>
+      <section className="space-y-3">
+        <h2 className="text-xl font-bold">Learned foods</h2>
+        <p className="text-sm text-muted">Foods Grok looked up are saved on this device. Edit or delete them here. The next log uses the saved version offline.</p>
+        {app.learnedFoods.length === 0 ? <p className="rounded-2xl bg-card px-3 py-3 text-muted">None yet.</p> : null}
+        {app.learnedFoods.map((food) => (
+          <div key={food.id} className="space-y-2 rounded-2xl bg-card p-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="font-bold">{food.name} {food.nutritionSource === 'ai' ? <span className="text-xs text-muted">AI</span> : null}</div>
+              <button type="button" className="min-h-10 font-bold text-over" onClick={() => void app.deleteLearnedFood(food.id)}>Delete</button>
+            </div>
+            <label className="block text-sm font-bold text-muted">
+              Calories per 100 g
+              <input inputMode="decimal" className="mt-1 min-h-12 w-full rounded-xl border border-line bg-paper px-3 text-lg text-ink" value={food.per100.kcal} onChange={(event) => void app.saveLearnedFood({ ...food, per100: { ...food.per100, kcal: Number(event.target.value) || 0 }, updatedAt: new Date().toISOString() })} />
+            </label>
+          </div>
+        ))}
+      </section>
       <Disclaimer />
 
       <section className="space-y-3 rounded-3xl border border-[#9d341f] p-4">

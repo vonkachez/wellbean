@@ -14,7 +14,9 @@ export type DraftItem = {
   unit: string
   unitKind: UnitKind
   per100: Nutrients | null
-  source: 'offline' | 'usda' | 'manual'
+  source: 'offline' | 'usda' | 'manual' | 'ai'
+  portions?: { label: string; grams: number }[]
+  densityGPerMl?: number | null
   confidence: number
   alternatives: { id: string; name: string }[]
   assumptions: string[]

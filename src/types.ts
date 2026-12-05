@@ -9,7 +9,7 @@ export type Units = 'lb' | 'kg'
 export type ActivityLevel = 'sedentary' | 'light' | 'moderate' | 'very'
 export type ThemeChoice = 'system' | 'light' | 'dark'
 export type AiProvider = 'none' | 'grok' | 'openai' | 'webhook'
-export type FoodSource = 'offline' | 'usda' | 'manual' | 'recipe'
+export type FoodSource = 'offline' | 'usda' | 'manual' | 'recipe' | 'ai'
 
 export type HiddenTracker =
   | 'water'
@@ -92,6 +92,24 @@ export type PushSub = {
   endpoint: string
   expirationTime: number | null
   keys: { p256dh: string; auth: string }
+}
+
+export type LearnedPortion = { label: string; grams: number }
+
+export type LearnedFood = {
+  id: string
+  name: string
+  queries: string[]
+  per100: Nutrients
+  sugar: number
+  netCarbs: number
+  densityGPerMl: number | null
+  portions: LearnedPortion[]
+  unitKind: 'mass' | 'volume' | 'count' | 'serving'
+  sanity: { minKcal: number; maxKcal: number }
+  confidence: number
+  nutritionSource: 'ai' | 'usda' | 'offline'
+  updatedAt: string
 }
 
 export type MealItem = {
