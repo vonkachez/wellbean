@@ -270,7 +270,7 @@ Home shows Install when the browser fires `beforeinstallprompt`, or, on iPhone, 
 
 ## Wellbeing Specialist
 
-The Chat tab, and the card on Home, talk to one specialist. The system prompt is editable in Settings. Instant replies use the same AI setting as lessons (Grok by default when a key is saved, any OpenAI-compatible endpoint, or the lesson webhook). The prompt includes the preset, profile, today’s budget, recent meals, and recent chat. Each local reply also gets the current eating-style summary appended, so an older saved prompt still sees excluded foods. History is in IndexedDB, searchable, and included in export and import.
+The Chat tab, and the card on Home, open the Wellbeing Specialist. Quick AI is the other tab and uses the key in Settings. The specialist payload is in `docs/coach-relay.md`. Its `context` includes the eating style. Quick AI receives that same context and is told not to suggest excluded foods. History stays on this device.
 
 Every user message and every assistant reply is also POSTed to the coach webhook as `chat_message`. If the sentence is asking to change WellBean itself, or you tap Request app change, the app also sends `app_change_request` and writes: “Sent to the specialist. The update goes live after it is published.”
 
@@ -321,7 +321,7 @@ The signature is the HMAC of `JSON.stringify(payload)`, which is the body that t
 | `daily_summary` | You tap “Send today to coach” | `{ date, consumed, target, meals, activities, weight_kg, wellness }` plus the eating-style fields below |
 | `weekly_review` | A weekly offset is applied | Review fields plus `new_offset`, `previous_offset`, and the eating-style fields below |
 | `push_subscribed` | Web Push is connected | `{ endpoint, expirationTime, keys: { p256dh, auth } }` |
-| `chat_message` | A chat line is saved | `{ conversation_id, role, text, timestamp, context }`. `context` keeps `diet`, `diet_name`, `profile`, `today`, `recent_meals`, and `recent_chat`, and adds the eating-style fields below. `context.profile` also carries `eatingStyle`, `eatingStyleBase`, and `foodGroups` because the whole profile object is sent. |
+| `chat_message` | A specialist message is saved | Signed payload in `docs/coach-relay.md`. `context` keeps `profile_summary`, `diet`, `today`, and `last_meals`, and adds the eating-style fields below. |
 | `app_change_request` | The user asks to change WellBean | `{ request, conversation_id }` |
 
 No API keys are included.

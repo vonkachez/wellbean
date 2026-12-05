@@ -219,6 +219,9 @@ export type EventName =
   | 'push_subscribed'
   | 'chat_message'
   | 'app_change_request'
+  | 'pair'
+
+export type ChatDelivery = 'pending' | 'sent' | 'failed'
 
 export type ChatMessage = {
   id: string
@@ -227,6 +230,9 @@ export type ChatMessage = {
   text: string
   createdAt: string
   source: 'local' | 'coach' | 'status'
+  delivery?: ChatDelivery
+  ntfyId?: string
+  inReplyTo?: string
 }
 
 export type Envelope = {

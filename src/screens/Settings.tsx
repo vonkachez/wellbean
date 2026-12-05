@@ -126,6 +126,19 @@ export function SettingsScreen() {
         <h2 className="text-xl font-bold">Coach webhook</h2>
         <Field label="Webhook URL" value={settings.coachWebhookUrl} onChange={(coachWebhookUrl) => void app.updateSettings({ coachWebhookUrl })} />
         <Secret label="Secret, stays on this device" value={settings.coachWebhookSecret} onChange={(coachWebhookSecret) => void app.updateSettings({ coachWebhookSecret })} />
+        <div className="rounded-2xl bg-paper p-3">
+          <h3 className="font-bold">Reply channel</h3>
+          {app.replyChannel ? (
+            <>
+              <p className="mt-2 break-all text-sm">Topic: {app.replyChannel.topic}</p>
+              <p className="mt-1 break-all text-sm">Key: {app.replyChannel.key_b64}</p>
+              <p className="mt-1 text-sm text-muted">The key is also sent to the coach webhook when the channel is created or reset. It stays on this device.</p>
+            </>
+          ) : (
+            <p className="mt-2 text-sm text-muted">A topic and encryption key are created the first time you message the Wellbeing Specialist.</p>
+          )}
+          <GhostButton className="mt-3" onClick={() => void app.resetReplyChannel()}>Reset reply channel</GhostButton>
+        </div>
         <div className="grid grid-cols-2 gap-2">
           {(['hmac', 'bearer'] as const).map((mode) => (
             <button key={mode} type="button" className={`min-h-12 rounded-2xl font-bold ${settings.webhookAuth === mode ? 'bg-action text-on-action' : 'bg-card'}`} onClick={() => void app.updateSettings({ webhookAuth: mode })}>

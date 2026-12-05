@@ -6,10 +6,19 @@ import { addDays, daysBetween, nowTime, todayKey } from '../lib/dates'
 import { netOf, sumPortions, type Nutrients } from '../lib/nutrients'
 import { uid } from '../lib/number'
 import { deliveryLabel, makeEnvelope, postEvent } from '../lib/webhook'
-import { DEFAULT_SPECIALIST_PROMPT, isAppChangeRequest, redFlagReply, specialistFallback } from '../lib/specialist'
-import { specialistReply } from '../lib/ai'
+import { DEFAULT_SPECIALIST_PROMPT, isAppChangeRequest, redFlagReply } from '../lib/specialist'
+import { QUICK_AI_SYSTEM, streamProviderChat } from '../lib/ai'
+import {
+  chatEventPayload,
+  coachContext,
+  createReplyChannel,
+  pairPayload,
+  roundMacro,
+  type ChatReply,
+  type ReplyChannel,
+} from '../lib/relay'
 import { dietRules } from '../data/diets'
-import { eatingStyleContext } from '../data/eatingStyle'
+import { defaultEatingChoice, eatingStyleContext } from '../data/eatingStyle'
 import { reviewWeek, trendSeries, type TrendPoint } from '../lib/weekly'
 import { foodById } from '../data/foods'
 import { RECIPES } from '../data/recipes'
@@ -56,6 +65,8 @@ type StoreApi = {
   lessons: Lesson[]
   questions: Question[]
   chat: ChatMessage[]
+  quickChat: ChatMessage[]
+  replyChannel: ReplyChannel | null
   conversationId: string
   adaptation: Adaptation
   coach: CoachState
@@ -92,7 +103,15 @@ type StoreApi = {
   saveLesson: (lesson: Lesson) => Promise<void>
   patchLesson: (id: string, patch: Partial<Lesson>) => Promise<void>
   addQuestion: (date: string, text: string, answer: string) => Promise<void>
-  sendChat: (text: string) => Promise<void>
+  ensureReplyChannel: (database: IDBPDatabase) => Promise<ReplyChannel>
+  specialistContext: () => ReturnType<typeof coachContext>
+  deliverSpecialist: (message: ChatMessage, askAppChange: boolean) => Promise<void>
+  sendSpecialist: (text: string, askAppChange: boolean) => Promise<void>
+  retrySpecialist: (id: string) => Promise<void>
+  recordSpecialistReply: (input: { ntfyId: string; reply: ChatReply }) => Promise<boolean>
+  resetReplyChannel: () => Promise<void>
+  clearChat: (which: 'specialist' | 'quick') => Promise<void>
+  sendQuick: (text: string) => Promise<void>
   requestAppChange: (text: string) => Promise<void>
   refreshCoach: () => Promise<string>
   dismissCoachMessage: (id: string) => Promise<void>
@@ -128,6 +147,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [lessons, setLessons] = useState<Lesson[]>([])
   const [questions, setQuestions] = useState<Question[]>([])
   const [chat, setChat] = useState<ChatMessage[]>([])
+  const [quickChat, setQuickChat] = useState<ChatMessage[]>([])
+  const [replyChannel, setReplyChannel] = useState<ReplyChannel | null>(null)
   const [conversationId, setConversationId] = useState('')
   const [adaptation, setAdaptation] = useState<Adaptation>(defaultAdaptation())
   const [coach, setCoach] = useState<CoachState>(emptyCoach())
@@ -210,13 +231,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     void (async () => {
       try {
         const database = await db()
-        const [storedProfile, storedSettings, storedAdaptation, storedCoach, storedDismissed, storedConversation, mealRows, activityRows, weighRows, measureRows, wellnessRows, fridgeRows, favoriteRows, lessonRows, questionRows, chatRows] = await Promise.all([
+        const [storedProfile, storedSettings, storedAdaptation, storedCoach, storedDismissed, storedConversation, storedChannel, mealRows, activityRows, weighRows, measureRows, wellnessRows, fridgeRows, favoriteRows, lessonRows, questionRows, chatRows, quickRows] = await Promise.all([
           database.get('kv', 'profile') as Promise<Profile | undefined>,
           database.get('kv', 'settings') as Promise<Settings | undefined>,
           database.get('kv', 'adaptation') as Promise<Adaptation | undefined>,
           database.get('kv', 'coach') as Promise<CoachState | undefined>,
           database.get('kv', 'dismissedNudges') as Promise<string[] | undefined>,
           database.get('kv', 'conversationId') as Promise<string | undefined>,
+          database.get('kv', 'replyChannel') as Promise<ReplyChannel | undefined>,
           readAll<Meal>('meals'),
           readAll<Activity>('activities'),
           readAll<WeighIn>('weighIns'),
@@ -227,6 +249,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           readAll<Lesson>('lessons'),
           readAll<Question>('questions'),
           readAll<ChatMessage>('chat'),
+          readAll<ChatMessage>('quickChat'),
         ])
         if (cancel) return
         const nextSettings = { ...defaultSettings(), ...storedSettings, reminders: { ...defaultSettings().reminders, ...storedSettings?.reminders }, hidden: { ...defaultSettings().hidden, ...storedSettings?.hidden } }
@@ -311,6 +334,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setLessons(lessonRows)
         setQuestions(questionRows)
         setChat(chatRows)
+        setQuickChat(quickRows)
+        setReplyChannel(storedChannel ?? null)
         setConversationId(nextConversation)
         setReady(true)
         if (nextSettings.coachWebhookUrl.trim()) void flushOutbox()
@@ -457,6 +482,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       lessons,
       questions,
       chat,
+      quickChat,
+      replyChannel,
       conversationId,
       adaptation,
       coach,
@@ -719,79 +746,198 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         await database.put('questions', row)
         setQuestions((prev) => [...prev, row])
       },
-      async sendChat(text) {
+      async ensureReplyChannel(database: IDBPDatabase): Promise<ReplyChannel> {
+        let channel = ((await database.get('kv', 'replyChannel')) as ReplyChannel | undefined) ?? replyChannel ?? undefined
+        if (!channel) {
+          channel = await createReplyChannel()
+          await database.put('kv', channel, 'replyChannel')
+          setReplyChannel(channel)
+        }
+        if (!channel.pairedAt && settings.coachWebhookUrl.trim()) {
+          const envelope = makeEnvelope('pair', pairPayload(channel))
+          const result = await postEvent(settings.coachWebhookUrl.trim(), settings.coachWebhookSecret, settings.webhookAuth, envelope)
+          if (result.ok) {
+            channel = { ...channel, pairedAt: new Date().toISOString() }
+            await database.put('kv', channel, 'replyChannel')
+            setReplyChannel(channel)
+          }
+        }
+        return channel
+      },
+      specialistContext() {
+        const budget = profile ? budgetFor(todayKey()) : null
+        const eaten = consumed(todayKey())
+        const numbers = budget
+          ? {
+              calories: roundMacro(budget.target.kcal),
+              protein_g: roundMacro(budget.target.proteinG),
+              fat_g: roundMacro(budget.target.fatG),
+              net_carb_g: roundMacro(budget.target.netCarbG),
+            }
+          : null
+        const remaining = budget
+          ? {
+              calories: roundMacro(budget.target.kcal - eaten.kcal),
+              protein_g: roundMacro(budget.target.proteinG - eaten.protein),
+              fat_g: roundMacro(budget.target.fatG - eaten.fat),
+              net_carb_g: roundMacro(budget.target.netCarbG - netOf(eaten)),
+            }
+          : null
+        const lastMeals = [...meals].sort((a, b) => `${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`)).slice(-3).map((meal) => ({ date: meal.date, name: meal.name }))
+        return coachContext({
+          profileSummary: profile ? `${profile.sex}, ${profile.age} years, ${dietRules(profile.diet).name}, net carb goal ${profile.netCarbCap} g` : '',
+          diet: profile ? dietRules(profile.diet).name : '',
+          budget: numbers,
+          remaining,
+          lastMeals,
+          eating: eatingStyleContext(profile ?? defaultEatingChoice()),
+        })
+      },
+      async deliverSpecialist(message: ChatMessage, askAppChange: boolean) {
+        if (!profile) return
+        const database = await db()
+        const channel = await this.ensureReplyChannel(database)
+        const kind = askAppChange || isAppChangeRequest(message.text) ? 'app_change_request' : 'chat_message'
+        const payload = chatEventPayload({
+          type: kind,
+          messageId: message.id,
+          text: message.text,
+          sentAt: message.createdAt,
+          context: this.specialistContext(),
+          channel,
+        })
+        const envelope = makeEnvelope(kind, payload)
+        const result = await postEvent(settings.coachWebhookUrl.trim(), settings.coachWebhookSecret, settings.webhookAuth, envelope)
+        const saved: ChatMessage = { ...message, delivery: result.ok ? 'sent' : 'failed' }
+        await database.put('chat', saved)
+        setChat((prev) => prev.map((item) => (item.id === message.id ? saved : item)))
+        const flag = redFlagReply(message.text)
+        if (flag && !chat.some((item) => item.inReplyTo === message.id && item.source === 'local')) {
+          const warning: ChatMessage = {
+            id: crypto.randomUUID(),
+            conversationId,
+            role: 'assistant',
+            text: flag,
+            createdAt: new Date().toISOString(),
+            source: 'local',
+            inReplyTo: message.id,
+          }
+          await database.put('chat', warning)
+          setChat((prev) => (prev.some((item) => item.id === warning.id) ? prev : [...prev, warning]))
+        }
+      },
+      async sendSpecialist(text, askAppChange) {
+        const trimmed = text.trim()
+        if (!trimmed || !profile || !settings.coachWebhookUrl.trim() || !settings.coachWebhookSecret.trim()) return
+        const message: ChatMessage = {
+          id: crypto.randomUUID(),
+          conversationId,
+          role: 'user',
+          text: trimmed,
+          createdAt: new Date().toISOString(),
+          source: 'local',
+          delivery: 'pending',
+        }
+        const database = await db()
+        await database.put('chat', message)
+        setChat((prev) => [...prev, message])
+        await this.deliverSpecialist(message, askAppChange)
+      },
+      async retrySpecialist(id) {
+        const message = chat.find((item) => item.id === id)
+        if (!message || message.role !== 'user' || !settings.coachWebhookSecret.trim()) return
+        const pending = { ...message, delivery: 'pending' as const }
+        const database = await db()
+        await database.put('chat', pending)
+        setChat((prev) => prev.map((item) => (item.id === id ? pending : item)))
+        await this.deliverSpecialist(pending, isAppChangeRequest(message.text))
+      },
+      async recordSpecialistReply({ ntfyId, reply }) {
+        if (chat.some((item) => item.ntfyId === ntfyId)) return false
+        const database = await db()
+        const existing = (await database.get('chat', ntfyId)) as ChatMessage | undefined
+        if (existing) return false
+        const row: ChatMessage = {
+          id: ntfyId,
+          ntfyId,
+          conversationId,
+          role: 'assistant',
+          text: reply.text,
+          createdAt: reply.ts || new Date().toISOString(),
+          source: 'coach',
+          inReplyTo: reply.in_reply_to,
+        }
+        await database.put('chat', row)
+        setChat((prev) => (prev.some((item) => item.ntfyId === ntfyId) ? prev : [...prev, row]))
+        if (replyChannel) {
+          const next = { ...replyChannel, lastNtfyId: ntfyId }
+          await database.put('kv', next, 'replyChannel')
+          setReplyChannel(next)
+        }
+        return true
+      },
+      async resetReplyChannel() {
+        const channel = await createReplyChannel()
+        const database = await db()
+        await database.put('kv', channel, 'replyChannel')
+        setReplyChannel(channel)
+        if (!settings.coachWebhookUrl.trim()) return
+        const result = await postEvent(settings.coachWebhookUrl.trim(), settings.coachWebhookSecret, settings.webhookAuth, makeEnvelope('pair', pairPayload(channel)))
+        if (!result.ok) return
+        const paired = { ...channel, pairedAt: new Date().toISOString() }
+        await database.put('kv', paired, 'replyChannel')
+        setReplyChannel(paired)
+      },
+      async clearChat(which) {
+        const database = await db()
+        if (which === 'quick') {
+          await database.clear('quickChat')
+          setQuickChat([])
+          return
+        }
+        await database.clear('chat')
+        setChat([])
+      },
+      async sendQuick(text) {
         const trimmed = text.trim()
         if (!trimmed || !profile) return
         const database = await db()
         const userMessage: ChatMessage = {
-          id: uid(),
+          id: crypto.randomUUID(),
           conversationId,
           role: 'user',
           text: trimmed,
           createdAt: new Date().toISOString(),
           source: 'local',
         }
-        await database.put('chat', userMessage)
-        const history = [...chat, userMessage]
-        setChat(history)
-        const budget = budgetFor(todayKey())
-        const styleContext = eatingStyleContext(profile)
-        const context = {
-          diet: profile.diet,
-          diet_name: dietRules(profile.diet).name,
-          ...styleContext,
-          profile,
-          today: budget?.target ?? null,
-          recent_meals: meals.slice(-6).map((meal) => ({ date: meal.date, name: meal.name })),
-          recent_chat: history.slice(-8).map((message) => ({ role: message.role, text: message.text })),
-        }
-        const sent = await emit('chat_message', {
-          conversation_id: conversationId,
-          role: 'user',
-          text: trimmed,
-          timestamp: userMessage.createdAt,
-          context,
-        })
-        const flag = redFlagReply(trimmed)
-        const ai = flag
-          ? flag
-          : await specialistReply(
-              settings,
-              `${settings.specialistPrompt || DEFAULT_SPECIALIST_PROMPT}\n\nCurrent eating style, from the app: ${styleContext.eating_style_summary} Excluded food groups: ${styleContext.excluded_food_groups.join(', ') || 'none'}. Do not suggest those foods.`,
-              history.filter((message) => message.role !== 'status').slice(-12).map((message) => ({ role: message.role as 'user' | 'assistant', content: message.text })),
-            )
-        const replyText = ai || specialistFallback(profile.diet, styleContext.eating_style_name)
+        const replyId = crypto.randomUUID()
         const reply: ChatMessage = {
-          id: uid(),
+          id: replyId,
           conversationId,
           role: 'assistant',
-          text: replyText,
+          text: '',
           createdAt: new Date().toISOString(),
           source: 'local',
         }
-        await database.put('chat', reply)
-        const withReply = [...history, reply]
-        setChat(withReply)
-        await emit('chat_message', {
-          conversation_id: conversationId,
-          role: 'assistant',
-          text: replyText,
-          timestamp: reply.createdAt,
-          context,
-        })
-        if (isAppChangeRequest(trimmed)) await this.requestAppChange(trimmed)
-        else if (sent.startsWith('Delivered (unverified)')) {
-          const note: ChatMessage = {
-            id: uid(),
-            conversationId,
-            role: 'status',
-            text: 'Delivered (unverified). The browser could not confirm the coach received it.',
-            createdAt: new Date().toISOString(),
-            source: 'status',
-          }
-          await database.put('chat', note)
-          setChat([...withReply, note])
+        await database.put('quickChat', userMessage)
+        setQuickChat((prev) => [...prev, userMessage, reply])
+        const history = [...quickChat, userMessage].filter((item) => item.role === 'user' || item.role === 'assistant').slice(-8)
+        const messages = [
+          { role: 'system' as const, content: `${QUICK_AI_SYSTEM}\n\nContext JSON:\n${JSON.stringify(this.specialistContext())}` },
+          ...history.map((item) => ({ role: item.role as 'user' | 'assistant', content: item.text })),
+        ]
+        let finalText = ''
+        try {
+          finalText = (await streamProviderChat(settings, messages, (textSoFar) => {
+            setQuickChat((prev) => prev.map((item) => (item.id === replyId ? { ...item, text: textSoFar } : item)))
+          })) ?? ''
+        } catch (error) {
+          finalText = error instanceof Error ? error.message : 'Quick AI could not answer.'
         }
+        if (!finalText) finalText = 'Add a Grok or OpenAI-compatible key in Settings. This chat is not the Wellbeing Specialist.'
+        const saved = { ...reply, text: finalText }
+        await database.put('quickChat', saved)
+        setQuickChat((prev) => prev.map((item) => (item.id === replyId ? saved : item)))
       },
       async requestAppChange(text) {
         const database = await db()
@@ -878,6 +1024,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             lessons,
             questions,
             chat,
+            quickChat,
+            replyChannel: mode === 'full' ? replyChannel : null,
             adaptation,
             coach: mode === 'full' ? coach : { ...coach, adjustments: coach.adjustments },
           },
@@ -899,12 +1047,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           lessons: Lesson[]
           questions: Question[]
           chat: ChatMessage[]
+          quickChat: ChatMessage[]
+          replyChannel: ReplyChannel | null
           adaptation: Adaptation
           coach: CoachState
         }>
         if (!data.profile) throw new Error('That file is not a WellBean backup.')
         const database = await db()
-        const stores = ['meals', 'activities', 'weighIns', 'measurements', 'wellness', 'fridge', 'favorites', 'lessons', 'questions', 'chat', 'outbox'] as const
+        const stores = ['meals', 'activities', 'weighIns', 'measurements', 'wellness', 'fridge', 'favorites', 'lessons', 'questions', 'chat', 'quickChat', 'outbox'] as const
         for (const name of stores) await database.clear(name)
         const putAll = async (name: (typeof stores)[number], rows: { id: string }[] | undefined) => {
           for (const row of rows ?? []) await database.put(name, row)
@@ -919,6 +1069,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         await putAll('lessons', data.lessons)
         await putAll('questions', data.questions)
         await putAll('chat', data.chat)
+        await putAll('quickChat', data.quickChat)
+        if (data.replyChannel) await database.put('kv', data.replyChannel, 'replyChannel')
         const nextSettings = { ...defaultSettings(), ...settings, ...data.settings }
         const nextAdaptation = { ...defaultAdaptation(), ...data.adaptation }
         const nextCoach = { ...emptyCoach(), ...data.coach }
@@ -940,6 +1092,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setLessons(data.lessons ?? [])
         setQuestions(data.questions ?? [])
         setChat(data.chat ?? [])
+        setQuickChat(data.quickChat ?? [])
+        if (data.replyChannel) setReplyChannel(data.replyChannel)
       },
       async sendDailySummary(date) {
         const totals = consumed(date)
@@ -972,7 +1126,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
     // The object closes over the latest state on purpose.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, error, profile, settings, meals, activities, weighIns, measurements, wellness, fridge, favorites, lessons, questions, chat, conversationId, adaptation, coach, dismissedNudges])
+  }, [ready, error, profile, settings, meals, activities, weighIns, measurements, wellness, fridge, favorites, lessons, questions, chat, quickChat, replyChannel, conversationId, adaptation, coach, dismissedNudges])
 
   return <Ctx.Provider value={api}>{children}</Ctx.Provider>
 }

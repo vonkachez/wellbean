@@ -143,9 +143,17 @@ export function Markdown({ text }: { text: string }) {
 }
 
 function inline(text: string): ReactNode {
-  const parts = text.split(/(\*\*[^*]+\*\*)/g)
+  const parts = text.split(/(\*\*[^*]+\*\*|\[[^\]]+\]\(https?:\/\/[^)\s]+\))/g)
   return parts.map((part, index) => {
     if (part.startsWith('**') && part.endsWith('**')) return <strong key={index}>{part.slice(2, -2)}</strong>
+    const link = part.match(/^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/)
+    if (link) {
+      return (
+        <a key={index} href={link[2]} className="underline" rel="noreferrer" target="_blank">
+          {link[1]}
+        </a>
+      )
+    }
     return <span key={index}>{part}</span>
   })
 }

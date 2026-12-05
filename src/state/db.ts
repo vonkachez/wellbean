@@ -1,12 +1,12 @@
 import { openDB, type IDBPDatabase } from 'idb'
 
-const LISTS = ['meals', 'activities', 'weighIns', 'measurements', 'wellness', 'fridge', 'favorites', 'lessons', 'questions', 'chat', 'outbox'] as const
+const LISTS = ['meals', 'activities', 'weighIns', 'measurements', 'wellness', 'fridge', 'favorites', 'lessons', 'questions', 'chat', 'quickChat', 'outbox'] as const
 
 let promise: Promise<IDBPDatabase> | null = null
 
 export function openDatabase(): Promise<IDBPDatabase> {
   if (!promise) {
-    promise = openDB('wellbean', 1, {
+    promise = openDB('wellbean', 2, {
       upgrade(db) {
         if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv')
         for (const name of LISTS) {
