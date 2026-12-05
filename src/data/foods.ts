@@ -72,7 +72,7 @@ tempeh | Tempeh | tempeh | 192 | 20.3 | 10.8 | 7.6 | 0 | 9 | 412 | 81 | 83 | 3 o
 butter | Butter, salted | butter | 717 | 0.9 | 81.1 | 0.1 | 0 | 643 | 24 | 2 | 14 | 1 tbsp | tbsp:14,tsp:5,pat:5,cup:227
 ghee | Ghee | ghee, clarified butter | 876 | 0 | 99.5 | 0 | 0 | 0 | 5 | 0 | 14 | 1 tbsp | tbsp:14,tsp:5
 bacon-grease | Bacon grease | bacon grease, bacon fat | 898 | 0 | 99.5 | 0 | 0 | 150 | 0 | 0 | 13 | 1 tbsp | tbsp:13,tsp:4
-heavy-cream | Heavy cream | heavy cream, whipping cream, heavy whipping cream | 340 | 2.8 | 36 | 2.8 | 0 | 38 | 95 | 7 | 15 | 1 tbsp | tbsp:15,tsp:5,cup:238
+heavy-cream | Heavy cream | heavy cream, whipping cream, heavy whipping cream, cream | 340 | 2.8 | 36 | 2.8 | 0 | 38 | 95 | 7 | 15 | 1 tbsp | tbsp:15,tsp:5,cup:238
 half-and-half | Half and half | half and half, half & half | 131 | 3 | 12 | 4.3 | 0 | 41 | 130 | 10 | 15 | 1 tbsp | tbsp:15,cup:242
 sour-cream | Sour cream | sour cream | 198 | 2.4 | 19.4 | 4.6 | 0 | 51 | 141 | 10 | 12 | 1 tbsp | tbsp:12,cup:230
 cream-cheese | Cream cheese | cream cheese | 342 | 6.1 | 34.2 | 4.1 | 0 | 321 | 132 | 9 | 28 | 1 oz | oz:28,tbsp:14.5
@@ -259,7 +259,8 @@ export function scoreFood(food: Food, query: string): number {
   if (names.some((name) => name === q)) return 1
   const singular = q.endsWith('s') ? q.slice(0, -1) : q
   if (names.some((name) => name === singular || (name.endsWith('s') ? name.slice(0, -1) : name) === singular)) return 0.96
-  if (names.some((name) => name.includes(q) || q.includes(name))) return 0.88
+  if (names.some((name) => name.includes(q))) return 0.88
+  if (names.some((name) => q.split(' ').length <= name.split(' ').length + 1 && q.includes(name))) return 0.88
   const tokens = q.split(' ')
   let best = 0
   for (const name of names) {

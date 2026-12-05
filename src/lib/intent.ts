@@ -16,7 +16,7 @@ export function classifyIntent(text: string): Intent {
 }
 
 export function splitClauses(text: string): string[] {
-  let working = text.trim().replace(/\s+/g, ' ')
+  let working = text.trim().replace(/[ \t]+/g, ' ').replace(/\s*\n+\s*/g, '\n')
   const masks: string[] = []
   for (const phrase of protectedPhrases()) {
     const re = new RegExp(phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'ig')
@@ -27,7 +27,7 @@ export function splitClauses(text: string): string[] {
     })
   }
   const parts = working
-    .split(/\s*,\s*|\s+with\s+|\s+plus\s+|\s+and\s+|\s+then\s+/i)
+    .split(/\n+|,\s*|\s+with\s+|\s+plus\s+|\s+and\s+|\s+then\s+|\s+fried in\s+|\s+cooked in\s+/i)
     .map((part) => part.trim())
     .filter(Boolean)
     .map((part) => masks.reduce((acc, phrase, index) => acc.replace(`__P${index}__`, phrase), part))

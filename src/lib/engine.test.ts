@@ -3,6 +3,8 @@ import { activityKcal, bmrMifflin, computeBudget } from './budget'
 import { parseActivity } from './activity'
 import { classifyIntent } from './intent'
 import { parseMealText } from './parseFood'
+import { gramsFromMeasure, unitKindFor } from './portionUnits'
+import { validateFoodParse } from './aiParse'
 import { portionFit } from './portion'
 import { inQuietHours } from './reminders'
 import { impliedExpenditure, trendSeries } from './weekly'
@@ -139,6 +141,42 @@ describe('food parsing', () => {
     const [salt] = parseMealText('a pinch of salt')
     expect(salt?.foodId).toBe('salt')
     expect(salt?.grams).toBeLessThan(1)
+  })
+
+  it('parses a multi-item list and measures tea in mL', () => {
+    const items = parseMealText('2 eggs fried in butter, coffee with a splash of cream, half an avocado\ntea')
+    const ids = items.map((item) => item.foodId)
+    expect(ids).toEqual(expect.arrayContaining(['egg-whole', 'butter', 'coffee', 'avocado', 'tea']))
+    expect(items.some((item) => /cream/i.test(item.name))).toBe(true)
+    const tea = items.find((item) => item.foodId === 'tea')
+    expect(tea?.unitKind).toBe('volume')
+    expect(tea?.unit).toBe('ml')
+    expect(items.length).toBeGreaterThanOrEqual(6)
+  })
+})
+
+describe('portion units', () => {
+  it('picks volume for drinks, count for eggs, and mass for weighed foods', () => {
+    expect(unitKindFor('tea', null)).toBe('volume')
+    expect(unitKindFor('coffee', 'ml')).toBe('volume')
+    expect(unitKindFor('egg', 'piece')).toBe('count')
+    expect(unitKindFor('chicken breast', 'g')).toBe('mass')
+  })
+
+  it('converts water-like drinks at 1 g/mL and oils at 0.92', () => {
+    expect(gramsFromMeasure({ quantity: 240, unit: 'ml', name: 'tea', food: null })).toBe(240)
+    expect(gramsFromMeasure({ quantity: 100, unit: 'ml', name: 'olive oil', food: null })).toBe(92)
+    expect(gramsFromMeasure({ quantity: 1, unit: 'fl oz', name: 'tea', food: null })).toBe(30)
+  })
+
+  it('rejects a food parse that is not the schema', () => {
+    expect(() => validateFoodParse({ items: [] })).toThrow(/items/)
+    const [tea] = validateFoodParse({
+      items: [{ name: 'Tea', matched_query: 'brewed tea', quantity: 240, unit: 'ml', unit_kind: 'volume', confidence: 0.95, assumptions: ['unsweetened'] }],
+    })
+    expect(tea?.unit_kind).toBe('volume')
+    expect(tea?.unit).toBe('ml')
+    expect(tea?.question).toBeNull()
   })
 })
 
