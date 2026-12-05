@@ -1,6 +1,7 @@
 import { searchFoods, type Food } from '../data/foods'
 import type { Nutrients } from './nutrients'
 import { splitClauses } from './intent'
+import { gramsFromMeasure, isLiquidName, unitKindFor, type UnitKind } from './portionUnits'
 
 export type DraftItem = {
   key: string
@@ -9,10 +10,17 @@ export type DraftItem = {
   foodId: string | null
   name: string
   grams: number
+  quantity: number
+  unit: string
+  unitKind: UnitKind
   per100: Nutrients | null
   source: 'offline' | 'usda' | 'manual'
   confidence: number
   alternatives: { id: string; name: string }[]
+  assumptions: string[]
+  question: string | null
+  prep: string
+  estimate: boolean
 }
 
 const UNIT_ALIAS: Record<string, string> = {
@@ -54,24 +62,9 @@ function titleCase(value: string): string {
   return value.replace(/\b[a-z]/g, (letter) => letter.toUpperCase())
 }
 
-function tidyGrams(grams: number): number {
-  if (grams < 10) return Math.max(0.2, Math.round(grams * 10) / 10)
-  return Math.max(1, Math.round(grams))
-}
-
-function gramsFor(food: Food | null, qty: number, unit: string | null, servingFraction: number | null): number {
-  if (servingFraction != null) return tidyGrams((food?.serving ?? 100) * servingFraction)
-  if (!unit || unit === 'count') return tidyGrams((food?.units.piece ?? food?.serving ?? 100) * qty)
-  if (unit === 'g') return tidyGrams(qty)
-  if (unit === 'kg') return tidyGrams(qty * 1000)
-  if (unit === 'oz') return tidyGrams(qty * 28.3495)
-  if (unit === 'lb') return tidyGrams(qty * 453.592)
-  if (unit === 'ml') return tidyGrams(qty)
-  if (unit === 'l') return tidyGrams(qty * 1000)
-  if (food?.units[unit]) return tidyGrams(food.units[unit] * qty)
-  const size = unit === 'small' ? 0.8 : unit === 'large' ? 1.25 : unit === 'medium' ? 1 : null
-  if (size && food) return tidyGrams(food.serving * size * qty)
-  return tidyGrams((food?.serving ?? 100) * qty)
+function gramsFor(food: Food | null, name: string, qty: number, unit: string | null, servingFraction: number | null): number {
+  if (servingFraction != null) return gramsFromMeasure({ quantity: servingFraction, unit: 'serving', name, food })
+  return gramsFromMeasure({ quantity: qty, unit: unit ?? (isLiquidName(name) ? 'ml' : 'piece'), name, food })
 }
 
 type ParsedQty = { qty: number; unit: string | null; name: string; servingFraction: number | null }
@@ -80,6 +73,14 @@ function parseQty(raw: string): ParsedQty {
   let text = raw.trim().replace(/\s+/g, ' ').replace(/\bof\b/gi, ' ').replace(/\s+/g, ' ').trim()
   const exact = searchFoods(text, 1)[0]
   if (exact && exact.score >= 0.99) return { qty: 1, unit: null, name: text, servingFraction: null }
+  const splash = text.match(/^(?:a\s+)?splash\s+(.+)$/i)
+  if (splash?.[1]) return { qty: 1, unit: 'splash', name: splash[1], servingFraction: null }
+  const handful = text.match(/^(?:a\s+)?handfuls?\s+(.+)$/i)
+  if (handful?.[1]) return { qty: 1, unit: 'handful', name: handful[1], servingFraction: null }
+  const couple = text.match(/^(?:a\s+)?(couple|few|several)\s+(.+)$/i)
+  if (couple?.[2]) return { qty: couple[1]?.toLowerCase() === 'couple' ? 2 : 3, unit: null, name: couple[2], servingFraction: null }
+  const fraction = text.match(/^(\d+)\s*\/\s*(\d+)\s+(?:an?\s+)?(.+)$/)
+  if (fraction?.[3]) return { qty: 1, unit: null, name: fraction[3], servingFraction: Number(fraction[1]) / Number(fraction[2]) }
   const half = text.match(/^(?:a\s+)?(?:half|1\/2)\s+(?:an?\s+)?(.+)$/i)
   if (half?.[1]) return { qty: 1, unit: null, name: half[1], servingFraction: 0.5 }
   const quarter = text.match(/^(?:a|an)\s+quarter\s+(?:an?\s+)?(.+)$/i)
@@ -112,18 +113,38 @@ export function parseClause(raw: string, key = '0'): DraftItem {
   const confident = !!top && top.score >= 0.9 && (second?.score ?? 0) < top.score - 0.05
   const usable = !!top && top.score >= 0.72
   const food = usable ? top.food : null
-  const grams = gramsFor(food, parsed.qty, parsed.unit, parsed.servingFraction)
+  const displayName = food?.name ?? titleCase(parsed.name)
+  let unit = parsed.unit
+  let quantity = parsed.servingFraction ?? parsed.qty
+  if (parsed.servingFraction != null) unit = 'serving'
+  if (!unit && isLiquidName(displayName)) {
+    unit = 'ml'
+    quantity = food?.units.cup ?? food?.serving ?? 240
+  }
+  if (!unit) unit = food?.units.piece ? 'piece' : 'serving'
+  const unitKind = unitKindFor(displayName, unit)
+  const grams = parsed.servingFraction != null
+    ? gramsFor(food, displayName, parsed.servingFraction, 'serving', parsed.servingFraction)
+    : gramsFor(food, displayName, quantity, unit, null)
+  const vague = unit === 'splash' || unit === 'handful'
   return {
     key,
     raw,
     query: parsed.name,
     foodId: food?.id ?? null,
-    name: food?.name ?? titleCase(parsed.name),
+    name: displayName,
     grams,
+    quantity,
+    unit,
+    unitKind,
     per100: food?.per100 ?? null,
     source: food ? 'offline' : 'manual',
-    confidence: top?.score ?? 0,
+    confidence: vague ? Math.min(top?.score ?? 0.4, 0.55) : top?.score ?? 0,
     alternatives: (confident ? [] : ranked.filter((row) => row.score >= 0.45).map((row) => ({ id: row.food.id, name: row.food.name }))).slice(0, 4),
+    assumptions: vague ? [] : unit === 'ml' ? ['1 cup'] : [],
+    question: vague ? `How much ${displayName.toLowerCase()}?` : null,
+    prep: '',
+    estimate: false,
   }
 }
 

@@ -8,6 +8,8 @@ import { fmtNum } from '../lib/format'
 import { answerQuestion, ruleAnswer, type QuestionContext } from '../lib/ai'
 import { portionFit } from '../lib/portion'
 import { parseClause, type DraftItem } from '../lib/parseFood'
+import { hasParserKey, parseMealWithAi } from '../lib/aiParse'
+import { clarificationChips, gramsFromMeasure, unitChoices, unitKindFor } from '../lib/portionUnits'
 import { resolveLocal } from '../lib/resolve'
 import { searchUsda } from '../lib/usda'
 import { nowTime } from '../lib/dates'
@@ -25,9 +27,31 @@ export function ResolveSheet({ text, date, onClose, onDone }: { text: string; da
   const [activities, setActivities] = useState<ActivityDraft[]>(initial.kind === 'activity' || initial.kind === 'mixed' ? initial.activities : [])
   const [answer, setAnswer] = useState('')
   const [busy, setBusy] = useState(false)
+  const [reading, setReading] = useState(false)
+  const [parseNote, setParseNote] = useState('')
   const budget = app.budgetFor(date)
   const consumed = app.consumed(date)
   const weight = app.profile?.weightKg ?? 70
+
+  useEffect(() => {
+    if (initial.kind !== 'food' && initial.kind !== 'mixed') return
+    if (!hasParserKey(app.settings)) {
+      setParseNote('Add your Grok key in Settings for smarter logging.')
+      return
+    }
+    let cancel = false
+    setReading(true)
+    void parseMealWithAi(text, app.settings).then((parsed) => {
+      if (cancel) return
+      if (parsed?.length) setItems(parsed)
+      else setParseNote('Add your Grok key in Settings for smarter logging.')
+      setReading(false)
+    })
+    return () => {
+      cancel = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [text])
 
   useEffect(() => {
     const pending = items.filter((item) => !item.per100 || item.confidence < 0.72)
@@ -82,7 +106,7 @@ export function ResolveSheet({ text, date, onClose, onDone }: { text: string; da
     const mealItems: MealItem[] = ready.map((item) => ({
       id: uid(),
       foodId: item.foodId,
-      name: item.name,
+      name: item.estimate ? `${item.name} (estimate)` : item.name,
       grams: item.grams,
       per100: item.per100 ?? ZERO,
       source: item.source,
@@ -135,14 +159,23 @@ export function ResolveSheet({ text, date, onClose, onDone }: { text: string; da
 
       {(initial.kind === 'food' || initial.kind === 'mixed') && (
         <div className="space-y-4">
+          {parseNote ? <p className="rounded-2xl bg-paper px-3 py-2 text-sm text-muted">{parseNote}</p> : null}
+          {reading ? <p className="text-sm font-bold text-muted">Reading the meal…</p> : null}
           {items.map((item) => (
             <ItemEditor key={item.key} item={item} onChange={(next) => setItems((prev) => prev.map((row) => (row.key === item.key ? next : row)))} onRemove={() => setItems((prev) => prev.filter((row) => row.key !== item.key))} />
           ))}
+          <button
+            type="button"
+            className="min-h-12 w-full rounded-2xl bg-paper font-bold"
+            onClick={() => setItems((prev) => [...prev, { ...parseClause('food', `add${prev.length}`), name: '', query: '', foodId: null, per100: null, confidence: 0, assumptions: [], question: null }])}
+          >
+            Add an item
+          </button>
           {activities.map((draft, index) => (
             <ActivityEditor key={`${draft.label}-${index}`} draft={draft} weightKg={weight} onChange={(next) => setActivities((prev) => prev.map((row, rowIndex) => (rowIndex === index ? next : row)))} />
           ))}
-          <PrimaryButton className="w-full" disabled={busy || items.some((item) => !item.per100)} onClick={() => void saveAll()}>
-            {initial.kind === 'mixed' ? 'Log both' : 'Log this'}
+          <PrimaryButton className="w-full" disabled={busy || !items.some((item) => item.per100)} onClick={() => void saveAll()}>
+            {initial.kind === 'mixed' ? 'Log both' : 'Log everything'}
           </PrimaryButton>
         </div>
       )}
@@ -173,26 +206,68 @@ function titleFor(kind: string): string {
   return 'Check this'
 }
 
+function withMeasure(item: DraftItem, quantity: number, unit: string, assumption?: string): DraftItem {
+  const food = foodById(item.foodId)
+  return {
+    ...item,
+    quantity,
+    unit,
+    unitKind: unitKindFor(item.name, unit),
+    grams: gramsFromMeasure({ quantity, unit, name: item.name, food: food ?? null }),
+    question: null,
+    confidence: Math.max(item.confidence, 0.9),
+    assumptions: assumption ? [assumption] : item.assumptions,
+  }
+}
+
 function ItemEditor({ item, onChange, onRemove }: { item: DraftItem; onChange: (item: DraftItem) => void; onRemove: () => void }) {
   const [query, setQuery] = useState('')
   const matches = query.trim() ? searchFoods(query, 5) : []
   const portion = item.per100 ? scalePer100(item.per100, item.grams) : null
+  const choices = unitChoices(item.unitKind, foodById(item.foodId) ?? null)
+  const chips = clarificationChips(item)
+  const unitLabel = choices.find((choice) => choice.unit === item.unit)?.label ?? item.unit
   return (
     <div className="rounded-2xl bg-paper p-3">
       <div className="flex items-start justify-between gap-2">
-        <div>
-          <div className="text-lg font-bold">{item.name}</div>
-          <div className="text-sm text-muted">{item.source === 'usda' ? 'USDA' : item.source === 'offline' ? 'Offline table' : 'Needs numbers'}</div>
+        <div className="min-w-0 flex-1">
+          <label className="sr-only" htmlFor={`name-${item.key}`}>Food name</label>
+          <input id={`name-${item.key}`} value={item.name} className="w-full bg-transparent text-lg font-bold outline-none" onChange={(event) => onChange({ ...item, name: event.target.value })} />
+          <div className="text-sm text-muted">{item.estimate ? 'Estimate' : item.source === 'usda' ? 'USDA' : item.source === 'offline' ? 'Offline table' : 'Needs numbers'}</div>
         </div>
         <button type="button" className="min-h-10 px-2 text-sm font-bold text-over" onClick={onRemove}>
           Remove
         </button>
       </div>
-      <label className="mt-3 block text-sm font-bold text-muted" htmlFor={`grams-${item.key}`}>
-        Grams
-      </label>
-      <input id={`grams-${item.key}`} type="range" min={0} max={Math.max(400, item.grams)} value={item.grams} className="w-full accent-action" onChange={(event) => onChange({ ...item, grams: Number(event.target.value) })} />
-      <div className="text-2xl font-bold tabular-nums">{fmtNum(item.grams)} g</div>
+      <div className="mt-3 flex items-center gap-2">
+        <label className="sr-only" htmlFor={`amount-${item.key}`}>Amount</label>
+        <input id={`amount-${item.key}`} inputMode="decimal" value={item.quantity} className="min-h-12 w-24 rounded-2xl border border-line bg-card px-3 text-2xl font-bold" onChange={(event) => onChange(withMeasure(item, Number(event.target.value) || 0, item.unit))} />
+        <div className="text-lg font-bold">{unitLabel}</div>
+      </div>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {choices.map((choice) => (
+          <button key={choice.unit} type="button" className={`min-h-10 rounded-full px-3 text-sm font-bold ${item.unit === choice.unit ? 'bg-action text-on-action' : 'bg-card'}`} onClick={() => onChange(withMeasure(item, item.quantity, choice.unit))}>
+            {choice.label}
+          </button>
+        ))}
+      </div>
+      {item.question && chips.length > 0 ? <p className="mt-3 text-sm font-bold">{item.question}</p> : null}
+      {chips.length > 0 ? (
+        <div className="mt-2 flex flex-wrap gap-2">
+          {chips.map((chip) => (
+            <button key={chip.label} type="button" className="min-h-10 rounded-full bg-card px-3 text-sm font-bold" onClick={() => onChange(chip.assumption ? { ...withMeasure(item, item.quantity, item.unit, chip.assumption), question: null } : withMeasure(item, chip.quantity, chip.unit))}>
+              {chip.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {!item.question && item.assumptions[0] ? (
+        <label className="mt-3 block text-sm font-bold text-muted">
+          Assumption
+          <input className="mt-1 min-h-12 w-full rounded-2xl border border-line bg-card px-3 text-base text-ink" value={item.assumptions[0]} onChange={(event) => onChange({ ...item, assumptions: [event.target.value] })} />
+        </label>
+      ) : null}
+      {item.unit !== 'g' ? <p className="mt-2 text-sm text-muted">About {fmtNum(item.grams)} g for the nutrition math.</p> : null}
       {portion ? (
         <p className="mt-1 text-sm text-muted">
           {Math.round(portion.kcal)} kcal · {fmtNum(netOf(portion))} g net · {fmtNum(portion.protein)} g protein · {fmtNum(portion.fat)} g fat
