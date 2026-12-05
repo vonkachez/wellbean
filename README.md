@@ -192,7 +192,14 @@ A question webhook may instead return `{ "answer": "plain text" }`.
   "recent_questions": ["how much cheese can I have?"],
   "recent_nudges": ["Sodium is behind"],
   "lessons_already_seen": ["What changes when you eat keto"],
-  "symptoms": ["Headache"]
+  "symptoms": ["Headache"],
+  "eating_style": "pescatarian",
+  "eating_style_name": "Pescatarian",
+  "eating_style_base": "pescatarian",
+  "eating_style_summary": "Pescatarian. Allowed: Fish, Shellfish, Eggs, Dairy, Butter and ghee, Honey, Vegetables, fruit, nuts, oils, Grains, Beans and legumes. Excluded: Red meat, Poultry.",
+  "food_groups": { "red_meat": false, "poultry": false, "fish": true, "shellfish": true, "eggs": true, "dairy": true, "butter": true, "honey": true, "plants": true, "grains": true, "legumes": true },
+  "allowed_food_groups": ["fish", "shellfish", "eggs", "dairy", "butter", "honey", "plants", "grains", "legumes"],
+  "excluded_food_groups": ["red_meat", "poultry"]
 }
 ```
 
@@ -204,7 +211,14 @@ Question context:
   "kind": "question",
   "question": "how much cheese can I have?",
   "remaining": { "calories": 640, "protein_g": 40, "fat_g": 50, "net_carb_g": 12 },
-  "profile_summary": "female, 40, cap 20g net carbs"
+  "profile_summary": "female, 40, cap 20g net carbs",
+  "eating_style": "custom",
+  "eating_style_name": "Custom",
+  "eating_style_base": "pescatarian",
+  "eating_style_summary": "Custom, started from Pescatarian. Allowed: Fish, Shellfish, Eggs, Dairy, Butter and ghee, Honey, Vegetables, fruit, nuts, oils, Grains, Beans and legumes. Excluded: Red meat, Poultry.",
+  "food_groups": { "red_meat": false, "poultry": false, "fish": true, "shellfish": true, "eggs": true, "dairy": true, "butter": true, "honey": true, "plants": true, "grains": true, "legumes": true },
+  "allowed_food_groups": ["fish", "shellfish", "eggs", "dairy", "butter", "honey", "plants", "grains", "legumes"],
+  "excluded_food_groups": ["red_meat", "poultry"]
 }
 ```
 
@@ -224,6 +238,28 @@ The active preset is on the profile. Switching it recomputes the day.
 
 Keto-flu copy, the 5,000 mg sodium target, and the net-carb ring as the hero live only on the keto preset. Low-carb keeps a net-carb cap and a smaller electrolyte bump, without the keto-flu lesson. Recipes, the portion tool, lessons, nudges, and the Wellbeing Specialist all read the active preset.
 
+## Eating style
+
+The eating style sits next to the diet preset. It does not change calorie or macro math. It says which food groups are in play, and it stacks with the preset (Keto + Pescatarian is a normal setting).
+
+Home shows `Preset · Style` under the date. Tap it. Profile has an Eating style row in the same list as Diet. Onboarding keeps it on the diet step, folded under “Eating style”. The choice is stored on the profile in IndexedDB (`eatingStyle`, `eatingStyleBase`, `foodGroups`) and filled in for older profiles as Omnivore.
+
+| Style | What stays on |
+| --- | --- |
+| Omnivore | Every group. This is “none”. |
+| Flexitarian | Every group. Meal ideas prefer plates without red meat or poultry. |
+| Vegetarian | Lacto-ovo. Eggs, dairy, butter, honey, plants, grains, legumes. |
+| Lacto-vegetarian | Vegetarian, with eggs off. |
+| Ovo-vegetarian | Vegetarian, with dairy and butter off. |
+| Vegan | Plants, grains, and legumes. Honey is off. |
+| Pescatarian | Fish, shellfish, eggs, dairy, butter, honey, plants, grains, legumes. Red meat and poultry are off. |
+| Carnivore | Red meat, poultry, fish, shellfish, eggs, dairy, and butter. Plants, grains, legumes, and honey are off. |
+| Custom | Starts from one of the styles above. Each food group is its own on/off switch. |
+
+Food groups: `red_meat`, `poultry`, `fish`, `shellfish`, `eggs`, `dairy`, `butter` (butter and ghee, separate from other dairy), `honey`, `plants` (vegetables, fruit, nuts, oils), `grains`, `legumes` (beans, tofu, peanuts, soy sauce). Salt, coffee, tea, and a few condiments are allowed on every style. Honey is a switch for the coach; the offline food table has no honey row yet.
+
+Saved meals on Home, Plan, and the “what can I cook” sheet skip recipes that use an excluded group. Grocery search on Plan does the same. The meal log still finds every food, and says so when the pick is outside the style, so a real meal can be written down. Flexitarian still shows meat; plant plates sort higher. Offline lesson essays are not rewritten per style. Generated lessons and question answers receive the fields below and are told to skip excluded groups.
+
 The formulas in the next sections are the shared engine (Mifflin–St Jeor, activity factors, floors, exercise as MET minus 1). Macro splits after that depend on the preset.
 
 ## Install
@@ -234,7 +270,7 @@ Home shows Install when the browser fires `beforeinstallprompt`, or, on iPhone, 
 
 ## Wellbeing Specialist
 
-The Chat tab, and the card on Home, talk to one specialist. The system prompt is editable in Settings. Instant replies use the same AI setting as lessons (Grok by default when a key is saved, any OpenAI-compatible endpoint, or the lesson webhook). The prompt includes the preset, profile, today’s budget, recent meals, and recent chat. History is in IndexedDB, searchable, and included in export and import.
+The Chat tab, and the card on Home, talk to one specialist. The system prompt is editable in Settings. Instant replies use the same AI setting as lessons (Grok by default when a key is saved, any OpenAI-compatible endpoint, or the lesson webhook). The prompt includes the preset, profile, today’s budget, recent meals, and recent chat. Each local reply also gets the current eating-style summary appended, so an older saved prompt still sees excluded foods. History is in IndexedDB, searchable, and included in export and import.
 
 Every user message and every assistant reply is also POSTed to the coach webhook as `chat_message`. If the sentence is asking to change WellBean itself, or you tap Request app change, the app also sends `app_change_request` and writes: “Sent to the specialist. The update goes live after it is published.”
 
@@ -282,13 +318,41 @@ The signature is the HMAC of `JSON.stringify(payload)`, which is the body that t
 | `meal_logged` | A meal is saved | `{ meal, day }`. `day.consumed` includes `net_carbs`. |
 | `activity_logged` | An activity is saved | `{ activity, budget_after }`. `kcal` is net of rest. |
 | `weigh_in` | A weigh-in is saved | `{ date, weight_kg, trend_kg }` |
-| `daily_summary` | You tap “Send today to coach” | `{ date, consumed, target, meals, activities, weight_kg, wellness }` |
-| `weekly_review` | A weekly offset is applied | Review fields plus `new_offset` and `previous_offset` |
+| `daily_summary` | You tap “Send today to coach” | `{ date, consumed, target, meals, activities, weight_kg, wellness }` plus the eating-style fields below |
+| `weekly_review` | A weekly offset is applied | Review fields plus `new_offset`, `previous_offset`, and the eating-style fields below |
 | `push_subscribed` | Web Push is connected | `{ endpoint, expirationTime, keys: { p256dh, auth } }` |
-| `chat_message` | A chat line is saved | `{ conversation_id, role, text, timestamp, context }` |
+| `chat_message` | A chat line is saved | `{ conversation_id, role, text, timestamp, context }`. `context` keeps `diet`, `diet_name`, `profile`, `today`, `recent_meals`, and `recent_chat`, and adds the eating-style fields below. `context.profile` also carries `eatingStyle`, `eatingStyleBase`, and `foodGroups` because the whole profile object is sent. |
 | `app_change_request` | The user asks to change WellBean | `{ request, conversation_id }` |
 
 No API keys are included.
+
+Eating-style fields added on `chat_message.context`, `daily_summary`, `weekly_review`, lesson context, and question context. Names already in those payloads are unchanged.
+
+```json
+{
+  "eating_style": "custom",
+  "eating_style_name": "Custom",
+  "eating_style_base": "pescatarian",
+  "eating_style_summary": "Custom, started from Pescatarian. Allowed: Fish, Shellfish, Eggs, Butter and ghee, Honey, Vegetables, fruit, nuts, oils, Grains, Beans and legumes. Excluded: Red meat, Poultry, Dairy.",
+  "food_groups": {
+    "red_meat": false,
+    "poultry": false,
+    "fish": true,
+    "shellfish": true,
+    "eggs": true,
+    "dairy": false,
+    "butter": true,
+    "honey": true,
+    "plants": true,
+    "grains": true,
+    "legumes": true
+  },
+  "allowed_food_groups": ["fish", "shellfish", "eggs", "butter", "honey", "plants", "grains", "legumes"],
+  "excluded_food_groups": ["red_meat", "poultry", "dairy"]
+}
+```
+
+`eating_style` is `omnivore`, `flexitarian`, `vegetarian`, `lacto-vegetarian`, `ovo-vegetarian`, `vegan`, `pescatarian`, `carnivore`, or `custom`. `eating_style_base` is the style a custom plate started from, and matches `eating_style` otherwise. `food_groups` is the on/off map. The two lists are the ids that are on and off. `eating_style_summary` is one sentence for a person to read.
 
 ### Coach updates feed
 

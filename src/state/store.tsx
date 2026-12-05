@@ -9,6 +9,7 @@ import { deliveryLabel, makeEnvelope, postEvent } from '../lib/webhook'
 import { DEFAULT_SPECIALIST_PROMPT, isAppChangeRequest, redFlagReply, specialistFallback } from '../lib/specialist'
 import { specialistReply } from '../lib/ai'
 import { dietRules } from '../data/diets'
+import { eatingStyleContext } from '../data/eatingStyle'
 import { reviewWeek, trendSeries, type TrendPoint } from '../lib/weekly'
 import { foodById } from '../data/foods'
 import { RECIPES } from '../data/recipes'
@@ -131,8 +132,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [adaptation, setAdaptation] = useState<Adaptation>(defaultAdaptation())
   const [coach, setCoach] = useState<CoachState>(emptyCoach())
   const [dismissedNudges, setDismissedNudges] = useState<string[]>([])
+  const latestProfile = useRef<Profile | null>(profile)
+  const profileWrites = useRef(0)
+  if (profileWrites.current === 0) latestProfile.current = profile
   const snap = useRef({ profile, settings, meals, activities, weighIns, wellness, adaptation, coach })
-  snap.current = { profile, settings, meals, activities, weighIns, wellness, adaptation, coach }
+  snap.current = { profile: latestProfile.current, settings, meals, activities, weighIns, wellness, adaptation, coach }
+  const profileQueue = useRef(Promise.resolve())
 
   async function db() {
     if (!dbRef.current) dbRef.current = await openDatabase()
@@ -281,7 +286,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             nextAdaptation.lastReview = live
             await database.put('kv', nextAdaptation, 'adaptation')
             if (nextSettings.coachWebhookUrl.trim()) {
-              const envelope = makeEnvelope('weekly_review', { ...live, new_offset: live.suggestedOffset, previous_offset: nextAdaptation.previousOffset })
+              const envelope = makeEnvelope('weekly_review', {
+                ...live,
+                new_offset: live.suggestedOffset,
+                previous_offset: nextAdaptation.previousOffset,
+                ...eatingStyleContext(nextProfile),
+              })
               await database.put('outbox', { id: envelope.id, envelope, attempts: 0 })
             }
           }
@@ -461,7 +471,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       review,
       async finishOnboarding(next, notifications) {
         const database = await db()
-        const withStart = { ...next, startedAt: next.startedAt || todayKey() }
+        const withStart = normalizeProfile({ ...next, startedAt: next.startedAt || todayKey() })
         const weigh: WeighIn = { id: uid(), date: todayKey(), kg: withStart.weightKg }
         const nextSettings = { ...settings, notificationsEnabled: notifications }
         await database.put('kv', withStart, 'profile')
@@ -472,12 +482,29 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setWeighIns((prev) => [...prev, weigh])
       },
       async updateProfile(patch) {
-        if (!profile) return
-        const next = { ...profile, ...patch }
-        const database = await db()
-        await database.put('kv', next, 'profile')
-        setProfile(next)
-        if (patch.weightKg != null && Math.abs(patch.weightKg - profile.weightKg) > 0.01) {
+        const current = latestProfile.current
+        if (!current) return
+        const next = normalizeProfile({ ...current, ...patch })
+        profileWrites.current += 1
+        latestProfile.current = next
+        snap.current = { ...snap.current, profile: next }
+        profileQueue.current = profileQueue.current
+          .catch(() => undefined)
+          .then(async () => {
+            const database = await db()
+            const saving = latestProfile.current
+            if (!saving) return
+            await database.put('kv', saving, 'profile')
+            const again = latestProfile.current
+            if (again && again !== saving) await database.put('kv', again, 'profile')
+          })
+          .finally(() => {
+            profileWrites.current = Math.max(0, profileWrites.current - 1)
+            if (latestProfile.current) setProfile(latestProfile.current)
+          })
+        await profileQueue.current
+        const saved = latestProfile.current
+        if (patch.weightKg != null && saved && Math.abs(patch.weightKg - current.weightKg) > 0.01) {
           await this.setWeight(patch.weightKg, todayKey())
         }
       },
@@ -491,8 +518,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const latest = [...next].sort((a, b) => b.date.localeCompare(a.date))[0]
         if (latest?.date === date) {
           setProfile((prev) => {
-            if (!prev) return prev
-            const merged = { ...prev, weightKg: kg }
+            const base = latestProfile.current ?? prev
+            if (!base) return prev
+            const merged = { ...base, weightKg: kg }
+            latestProfile.current = merged
             void database.put('kv', merged, 'profile')
             return merged
           })
@@ -507,8 +536,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const next = weighIns.filter((item) => item.id !== id)
         setWeighIns(next)
         const latest = [...next].sort((a, b) => b.date.localeCompare(a.date))[0]
-        if (latest && profile) {
-          const nextProfile = { ...profile, weightKg: latest.kg }
+        const currentProfile = latestProfile.current ?? profile
+        if (latest && currentProfile) {
+          const nextProfile = { ...currentProfile, weightKg: latest.kg }
+          latestProfile.current = nextProfile
           await database.put('kv', nextProfile, 'profile')
           setProfile(nextProfile)
         }
@@ -704,9 +735,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const history = [...chat, userMessage]
         setChat(history)
         const budget = budgetFor(todayKey())
+        const styleContext = eatingStyleContext(profile)
         const context = {
           diet: profile.diet,
           diet_name: dietRules(profile.diet).name,
+          ...styleContext,
           profile,
           today: budget?.target ?? null,
           recent_meals: meals.slice(-6).map((meal) => ({ date: meal.date, name: meal.name })),
@@ -724,10 +757,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           ? flag
           : await specialistReply(
               settings,
-              settings.specialistPrompt || DEFAULT_SPECIALIST_PROMPT,
+              `${settings.specialistPrompt || DEFAULT_SPECIALIST_PROMPT}\n\nCurrent eating style, from the app: ${styleContext.eating_style_summary} Excluded food groups: ${styleContext.excluded_food_groups.join(', ') || 'none'}. Do not suggest those foods.`,
               history.filter((message) => message.role !== 'status').slice(-12).map((message) => ({ role: message.role as 'user' | 'assistant', content: message.text })),
             )
-        const replyText = ai || specialistFallback(profile.diet)
+        const replyText = ai || specialistFallback(profile.diet, styleContext.eating_style_name)
         const reply: ChatMessage = {
           id: uid(),
           conversationId,
@@ -921,6 +954,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           activities: activities.filter((item) => item.date === date).map((item) => ({ text: item.text, minutes: item.minutes, kcal: Math.round(item.kcal) })),
           weight_kg: latest?.kg ?? profile?.weightKg ?? null,
           wellness: dayWellness,
+          ...(profile ? eatingStyleContext(profile) : {}),
         })
         if (message === 'Sent.') {
           const database = await db()

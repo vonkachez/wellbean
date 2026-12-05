@@ -39,6 +39,13 @@ export type LessonContext = {
   recent_nudges: string[]
   lessons_already_seen: string[]
   symptoms: string[]
+  eating_style: string
+  eating_style_name: string
+  eating_style_base: string
+  eating_style_summary: string
+  food_groups: Record<string, boolean>
+  allowed_food_groups: string[]
+  excluded_food_groups: string[]
 }
 
 export type QuestionContext = {
@@ -47,15 +54,22 @@ export type QuestionContext = {
   question: string
   remaining: { calories: number; protein_g: number; fat_g: number; net_carb_g: number }
   profile_summary: string
+  eating_style: string
+  eating_style_name: string
+  eating_style_base: string
+  eating_style_summary: string
+  food_groups: Record<string, boolean>
+  allowed_food_groups: string[]
+  excluded_food_groups: string[]
 }
 
-const LESSON_SYSTEM = `You write one daily lesson for a single adult using WellBean. Respect the diet preset in the context. Do not teach ketosis unless the preset is keto. They have ADHD: short sentences, concrete, no pep talks, no diagnosis.
+const LESSON_SYSTEM = `You write one daily lesson for a single adult using WellBean. Respect the diet preset and the eating style in the context. Do not suggest foods listed in excluded_food_groups. Do not teach ketosis unless the preset is keto. They have ADHD: short sentences, concrete, no pep talks, no diagnosis.
 Return ONLY JSON with this shape:
 {"schema_version":"1.0","topic":"string","why":"1 or 2 sentences that use the context","body":"markdown","tldr":["3 to 5 short bullets"]}
 The body must include these headings: ### Fundamentals, ### How it works, ### Why it matters, ### In real life.
 Use only numbers present in the context. Do not invent labs, medicines, or diagnoses. You may say to check with a doctor. 400 to 700 words.`
 
-const QUESTION_SYSTEM = `Answer in plain language for an adult with ADHD. Respect their diet preset in the context. 80 to 140 words. Use only the numbers in the context. If they ask how much of a food, the app already computed the portion separately, so do not invent a different gram amount. No preamble. Not medical advice. Say to check with a doctor if the question is about medicine, blood pressure, or blood sugar.`
+const QUESTION_SYSTEM = `Answer in plain language for an adult with ADHD. Respect their diet preset and eating style in the context. Do not suggest foods listed in excluded_food_groups. 80 to 140 words. Use only the numbers in the context. If they ask how much of a food, the app already computed the portion separately, so do not invent a different gram amount. No preamble. Not medical advice. Say to check with a doctor if the question is about medicine, blood pressure, or blood sugar.`
 
 export function parseModelJson(text: string): unknown {
   const trimmed = text.trim()
@@ -209,14 +223,32 @@ export async function answerQuestion(settings: Settings, context: QuestionContex
   }
 }
 
-export function ruleAnswer(question: string, remaining: { kcal: number; proteinG: number; fatG: number; netCarbG: number }): string {
+function proteinIdeas(groups?: { eggs: boolean; fish: boolean; poultry: boolean; dairy: boolean; legumes: boolean; red_meat: boolean }): string {
+  const ideas: string[] = []
+  if (!groups || groups.eggs) ideas.push('Eggs')
+  if (!groups || groups.fish) ideas.push('tuna')
+  if (!groups || groups.poultry) ideas.push('turkey')
+  if (!groups || groups.dairy) ideas.push('a whey scoop')
+  if (!groups || groups.legumes) ideas.push('tofu')
+  if (!groups || groups.red_meat) ideas.push('beef')
+  const picked = ideas.slice(0, 3)
+  return picked.length ? picked.join(', ') : 'A food that matches your eating style'
+}
+
+export function ruleAnswer(
+  question: string,
+  remaining: { kcal: number; proteinG: number; fatG: number; netCarbG: number },
+  groups?: { eggs: boolean; fish: boolean; poultry: boolean; dairy: boolean; legumes: boolean; red_meat: boolean },
+): string {
   const q = question.toLowerCase()
   const left = `${Math.max(0, Math.round(remaining.netCarbG))} g net carbs, ${Math.max(0, Math.round(remaining.proteinG))} g protein, and ${Math.max(0, Math.round(remaining.kcal))} kcal are still in today's budget.`
   if (/sodium|salt|electrolyte|keto flu|cramp|headache/.test(q)) {
-    return `Sodium on this plan is targeted at about 5,000 mg because low carbohydrate increases sodium loss. ${left} A cup of broth is the usual fix. If you take blood pressure medicine, ask your doctor before raising salt.`
+    const broth = !groups || groups.poultry || groups.red_meat ? 'A cup of broth is the usual fix.' : 'Salt a meal that already fits your eating style.'
+    return `Sodium on this plan is targeted at about 5,000 mg because low carbohydrate increases sodium loss. ${left} ${broth} If you take blood pressure medicine, ask your doctor before raising salt.`
   }
   if (/protein/.test(q)) {
-    return `Protein is a target, not a cap you should avoid. ${left} Eggs, tuna, turkey, or a whey scoop usually fit under the carb cap.`
+    const ideas = proteinIdeas(groups)
+    return `Protein is a target, not a cap you should avoid. ${left} ${ideas} usually fit under the carb cap.`
   }
   if (/carb|sugar|berry|raspberry/.test(q)) {
     return `The cap is net carbs: total carbohydrate minus fiber. ${left} The portion tool divides that room by the food's net carbs per 100 g.`

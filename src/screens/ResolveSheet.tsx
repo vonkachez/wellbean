@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { defaultEatingChoice, eatingStyleContext, foodAllowed } from '../data/eatingStyle'
 import { foodById, searchFoods, type Food } from '../data/foods'
 import { scoreRecipes } from '../data/recipes'
 import { activityKcal } from '../lib/budget'
@@ -57,14 +58,16 @@ export function ResolveSheet({ text, date, onClose, onDone }: { text: string; da
     const remaining = budget
       ? { kcal: budget.target.kcal - consumed.kcal, proteinG: budget.target.proteinG - consumed.protein, fatG: budget.target.fatG - consumed.fat, netCarbG: budget.target.netCarbG - netOf(consumed) }
       : { kcal: 0, proteinG: 0, fatG: 0, netCarbG: 0 }
-    const fallback = ruleAnswer(initial.question, remaining)
+    const fallback = ruleAnswer(initial.question, remaining, app.profile?.foodGroups)
     setAnswer(fallback)
+    const style = eatingStyleContext(app.profile ?? defaultEatingChoice())
     const context: QuestionContext = {
       schema_version: '1.0',
       kind: 'question',
       question: initial.question,
       remaining: { calories: Math.round(remaining.kcal), protein_g: Math.round(remaining.proteinG), fat_g: Math.round(remaining.fatG), net_carb_g: Math.round(remaining.netCarbG) },
       profile_summary: app.profile ? `${app.profile.sex}, ${app.profile.age}, cap ${app.profile.netCarbCap}g net carbs` : '',
+      ...style,
     }
     void answerQuestion(app.settings, context).then((ai) => {
       if (ai) setAnswer(ai)
@@ -285,12 +288,15 @@ function ActivityEditor({ draft, weightKg, onChange }: { draft: ActivityDraft; w
 }
 
 function PortionBlock({ food, left, onAdd }: { food: Food; left: { kcal: number; proteinG: number; fatG: number; netCarbG: number }; onAdd: (grams: number) => void }) {
+  const app = useApp()
+  const outside = app.profile ? !foodAllowed(food.id, app.profile.foodGroups) : false
   const fit = portionFit(food.per100, left, food.serving)
   const [grams, setGrams] = useState(fit.over ? 0 : fit.grams)
   const portion = scalePer100(food.per100, grams)
   return (
     <div className="rounded-2xl bg-paper p-3">
       <div className="text-lg font-bold">{food.name}</div>
+      {outside ? <p className="mt-1 text-sm text-muted">Outside your eating style. The grams still log if you ate it.</p> : null}
       <p className="mt-1 text-lg">
         {fit.over ? `The ${fit.limit} budget is used up.` : `${fit.grams} g fits. ${fit.limit === 'a usual serving' ? 'Nothing else is tight.' : `${capitalize(fit.limit)} runs out first.`}`}
       </p>
@@ -318,18 +324,26 @@ function PlanResult({ queries, date, onClose, onDone }: { queries: string[]; dat
   const budget = app.budgetFor(date)
   const consumed = app.consumed(date)
   const ideas = budget
-    ? scoreRecipes(app.fridge, {
-        kcal: budget.target.kcal - consumed.kcal,
-        netCarbG: budget.target.netCarbG - netOf(consumed),
-        proteinG: budget.target.proteinG - consumed.protein,
-      }).slice(0, 4)
+    ? scoreRecipes(
+        app.fridge,
+        {
+          kcal: budget.target.kcal - consumed.kcal,
+          netCarbG: budget.target.netCarbG - netOf(consumed),
+          proteinG: budget.target.proteinG - consumed.protein,
+        },
+        app.profile?.diet ?? 'keto',
+        app.profile ? { id: app.profile.eatingStyle, groups: app.profile.foodGroups } : undefined,
+      ).slice(0, 4)
     : []
   return (
     <div className="space-y-3">
       <p className="text-muted">Matched {foods.length} of {queries.length}. Add them to the fridge, or log a meal that fits.</p>
       {foods.map((row) => (
         <div key={row.match.id} className="flex items-center justify-between gap-2 rounded-2xl bg-paper px-3 py-2">
-          <span className="font-bold">{row.match.name}</span>
+          <span className="font-bold">
+            {row.match.name}
+            {app.profile && !foodAllowed(row.match.id, app.profile.foodGroups) ? <span className="ml-2 text-sm font-normal text-muted">Outside your eating style</span> : null}
+          </span>
           <button type="button" className="min-h-12 rounded-xl bg-card px-3 font-bold" onClick={() => void app.addFridge({ foodId: row.match.id, name: row.match.name, grams: row.match.serving })}>
             Add {Math.round(row.match.serving)} g
           </button>

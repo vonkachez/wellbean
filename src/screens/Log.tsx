@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { ChevronLeft, ChevronRight, Star, Trash2 } from 'lucide-react'
+import { foodAllowed } from '../data/eatingStyle'
 import { foodById, searchFoods } from '../data/foods'
 import { addDays, formatShort, todayKey } from '../lib/dates'
 import { fmtNum } from '../lib/format'
@@ -163,9 +164,11 @@ function PortionPicker({
   left: { kcal: number; proteinG: number; fatG: number; netCarbG: number }
   onAdd: (item: MealItem) => void
 }) {
+  const app = useApp()
   const [query, setQuery] = useState('')
   const [foodId, setFoodId] = useState<string | null>(null)
   const food = foodById(foodId)
+  const outside = food && app.profile ? !foodAllowed(food.id, app.profile.foodGroups) : false
   const matches = searchFoods(query, 6)
   const fit = food ? portionFit(food.per100, left, food.serving) : null
   const [grams, setGrams] = useState(0)
@@ -180,6 +183,7 @@ function PortionPicker({
       ))}
       {food && fit ? (
         <div>
+          {outside ? <p className="text-sm text-muted">Outside your eating style. It still logs.</p> : null}
           <p className="text-lg">{fit.over ? `${capitalize(fit.limit)} is used up. A serving still logs if you want it.` : `${fit.grams} g fits. ${capitalize(fit.limit)} runs out first.`}</p>
           <input type="range" min={0} max={Math.max(fit.grams, food.serving, 20)} value={grams} className="w-full accent-action" aria-label="Grams" onChange={(event) => setGrams(Number(event.target.value))} />
           <div className="text-4xl font-bold tabular-nums">{grams} g</div>

@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Moon, Sun } from 'lucide-react'
 import { BeanMark } from '../components/BeanMark'
+import { EatingStyleEditor } from '../components/EatingStyleEditor'
 import { dietRules } from '../data/diets'
+import { eatingStyleHint, eatingStyleName } from '../data/eatingStyle'
 import { InstallCard } from '../components/InstallCard'
 import { MiniBar, MacroRings } from '../components/Rings'
+import { Sheet } from '../components/ui'
 import { useApp } from '../state/store'
 import { addDays, daysBetween, formatPretty, todayKey } from '../lib/dates'
 import { formatWeight } from '../lib/format'
@@ -23,6 +26,7 @@ export function Home({ onOpenLesson }: { onOpenLesson: () => void }) {
   const [electrolytesOpen, setElectrolytesOpen] = useState(false)
   const [offline, setOffline] = useState(!navigator.onLine)
   const [writing, setWriting] = useState(false)
+  const [styleOpen, setStyleOpen] = useState(false)
 
   useEffect(() => {
     const on = () => setOffline(!navigator.onLine)
@@ -111,7 +115,7 @@ export function Home({ onOpenLesson }: { onOpenLesson: () => void }) {
     netCarbG: budget.target.netCarbG - netOf(consumed),
     carbG: budget.target.carbG - consumed.carbs,
     proteinG: budget.target.proteinG - consumed.protein,
-  }, profile.diet)
+  }, profile.diet, { id: profile.eatingStyle, groups: profile.foodGroups })
   const nextMeal = ideas.find((idea) => idea.fits) ?? ideas[0]
   const second = coachMessage ? 'coach' : nudge ? 'nudge' : nextMeal ? 'meal' : null
 
@@ -142,7 +146,13 @@ export function Home({ onOpenLesson }: { onOpenLesson: () => void }) {
           {weekAgo && latest.date !== weekAgo.date ? ` · ${formatWeight(latest.trend - weekAgo.trend, profile.units)} vs the earlier trend` : ''}
         </p>
       ) : null}
-      <p className="text-sm font-bold uppercase tracking-wide text-muted">{dietRules(profile.diet).name}</p>
+      <button type="button" className="w-full rounded-2xl bg-card px-4 py-3 text-left" onClick={() => setStyleOpen(true)}>
+        <span className="text-sm font-bold uppercase tracking-wide text-muted">
+          {dietRules(profile.diet).name} · {eatingStyleName(profile.eatingStyle)}
+        </span>
+        <span className="mt-1 block text-sm text-ink">{eatingStyleHint(profile)}</span>
+        <span className="mt-1 block text-sm font-bold text-carb">Tap to change eating style</span>
+      </button>
       <InstallCard />
       <MacroRings consumed={consumed} target={budget.target} />
       {!app.settings.hidden.electrolytes && dietRules(profile.diet).showSodiumOnHome ? (
@@ -161,7 +171,7 @@ export function Home({ onOpenLesson }: { onOpenLesson: () => void }) {
       <button type="button" className="w-full rounded-3xl bg-card p-4 text-left" onClick={() => go('/chat')}>
         <div className="text-sm font-bold uppercase tracking-wide text-muted">Wellbeing Specialist</div>
         <div className="mt-1 text-xl font-bold">Ask in a sentence</div>
-        <p className="text-muted">Short answers for the {dietRules(profile.diet).name} preset. Saved on this device.</p>
+        <p className="text-muted">Short answers for the {dietRules(profile.diet).name} preset and the {eatingStyleName(profile.eatingStyle)} eating style. Saved on this device.</p>
       </button>
       {!app.settings.hidden.lessons ? (
         <button type="button" className="w-full rounded-3xl bg-card p-4 text-left" onClick={onOpenLesson}>
@@ -206,6 +216,14 @@ export function Home({ onOpenLesson }: { onOpenLesson: () => void }) {
           </div>
         </div>
       ) : null}
+      <Sheet open={styleOpen} title="Eating style" onClose={() => setStyleOpen(false)}>
+        <EatingStyleEditor
+          style={profile.eatingStyle}
+          base={profile.eatingStyleBase}
+          groups={profile.foodGroups}
+          onChange={(next) => void app.updateProfile(next)}
+        />
+      </Sheet>
     </div>
   )
 }

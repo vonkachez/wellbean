@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { Settings } from 'lucide-react'
 import { DIETS, defaultCapFor, dietRules, type DietId } from '../data/diets'
+import { eatingStyleName } from '../data/eatingStyle'
+import { EatingStyleEditor } from '../components/EatingStyleEditor'
 import { NetCarbGoal } from '../components/NetCarbGoal'
 import { bmiOf } from '../lib/budget'
 import { cmToFeetIn, feetInToCm, formatHeight, formatWeight, kgToLb, lbToKg } from '../lib/format'
@@ -55,6 +57,7 @@ export function ProfileScreen() {
         <Row label="Units" value={profile.units === 'lb' ? 'Pounds' : 'Kilograms'} onClick={() => setEdit('units')} />
         <Row label="Activity" value={LEVELS.find((level) => level.id === profile.activity)?.label ?? profile.activity} onClick={() => setEdit('activity')} />
         <Row label="Diet" value={dietRules(profile.diet).name} onClick={() => setEdit('diet')} />
+        <Row label="Eating style" value={eatingStyleName(profile.eatingStyle)} onClick={() => setEdit('style')} />
         {profile.diet === 'keto' || profile.diet === 'low-carb' ? <Row label="Net carb goal" value={`${profile.netCarbCap} g`} onClick={() => setEdit('carbs')} /> : null}
         {profile.diet === 'custom' ? <Row label="Custom targets" value={`${profile.customProteinG} g protein`} onClick={() => setEdit('custom')} /> : null}
         <Row label="Started" value={profile.startedAt} onClick={() => setEdit('started')} />
@@ -111,6 +114,14 @@ export function ProfileScreen() {
               </button>
             ))}
           </div>
+        ) : null}
+        {edit === 'style' ? (
+          <EatingStyleEditor
+            style={profile.eatingStyle}
+            base={profile.eatingStyleBase}
+            groups={profile.foodGroups}
+            onChange={(next) => void app.updateProfile(next)}
+          />
         ) : null}
         {edit === 'custom' ? (
           <div className="space-y-4">

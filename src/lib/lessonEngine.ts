@@ -1,5 +1,6 @@
 import type { DietId } from '../data/diets'
 import { lessonAllowed } from '../data/diets'
+import { eatingStyleContext } from '../data/eatingStyle'
 import { LESSON_ORDER, matchTopicId, offlineLesson } from '../data/lessons'
 import type { Lesson, Profile, Question, Settings } from '../types'
 import { generateLesson, type LessonContext, type LessonDraft } from './ai'
@@ -173,5 +174,6 @@ export function lessonContext(input: {
     recent_nudges: input.nudges,
     lessons_already_seen: input.seen,
     symptoms: input.symptoms,
+    ...eatingStyleContext(input.profile),
   }
 }

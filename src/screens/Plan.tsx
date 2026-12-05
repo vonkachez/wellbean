@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { foodAllowed } from '../data/eatingStyle'
 import { searchFoods } from '../data/foods'
 import { ingredientLine, scoreRecipes } from '../data/recipes'
 import { todayKey } from '../lib/dates'
@@ -23,8 +24,12 @@ export function PlanScreen() {
     netCarbG: budget.target.netCarbG - netOf(consumed),
     proteinG: budget.target.proteinG - consumed.protein,
   }
-  const ideas = scoreRecipes(app.fridge, { ...left, carbG: budget.target.carbG - consumed.carbs }, app.profile?.diet ?? 'keto')
-  const matches = query.trim() ? searchFoods(query, 5) : []
+  const style = app.profile ? { id: app.profile.eatingStyle, groups: app.profile.foodGroups } : undefined
+  const ideas = scoreRecipes(app.fridge, { ...left, carbG: budget.target.carbG - consumed.carbs }, app.profile?.diet ?? 'keto', style)
+  const matches = query.trim()
+    ? searchFoods(query, 8).filter((match) => !style || foodAllowed(match.food.id, style.groups)).slice(0, 5)
+    : []
+  const blocked = query.trim().length > 0 && matches.length === 0 && searchFoods(query, 5).length > 0
   const yesterdayCount = app.meals.filter((meal) => meal.date === addDaysSafe(today)).length
 
   return (
@@ -68,6 +73,7 @@ export function PlanScreen() {
       </section>
       <section className="space-y-2">
         <h2 className="text-xl font-bold">{app.fridge.length ? 'From the fridge' : 'Fits the budget'}</h2>
+        {ideas.length === 0 ? <p className="text-muted">No saved meals match this diet and eating style.</p> : null}
         {ideas.slice(0, 6).map((idea) => (
           <button key={idea.recipe.id} type="button" className="block w-full rounded-3xl bg-card p-4 text-left" onClick={() => setRecipe(idea.recipe)}>
             <div className="text-xl font-bold">{idea.recipe.name}</div>
@@ -81,6 +87,7 @@ export function PlanScreen() {
       <Sheet open={adding} title="Add groceries" onClose={() => setAdding(false)}>
         <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search a food" className="min-h-14 w-full rounded-2xl border border-line px-3 text-lg" aria-label="Grocery search" />
         <div className="mt-3 space-y-2">
+          {blocked ? <p className="text-sm text-muted">That food is outside your eating style. You can still log it from the meal screen.</p> : null}
           {matches.map((match) => (
             <button key={match.food.id} type="button" className="min-h-12 w-full rounded-2xl bg-paper px-3 text-left font-bold" onClick={() => { void app.addFridge({ foodId: match.food.id, name: match.food.name, grams: match.food.serving }); setQuery(''); setAdding(false) }}>
               Add {match.food.servingLabel} of {match.food.name}

@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import { DIETS, defaultCapFor, type DietId } from '../data/diets'
+import { eatingStyleName, groupsFor, type EatingStyleBase, type EatingStyleId, type FoodGroupMap } from '../data/eatingStyle'
+import { EatingStyleEditor } from '../components/EatingStyleEditor'
 import { NetCarbGoal } from '../components/NetCarbGoal'
 import { ACTIVITY_FACTORS } from '../lib/budget'
 import { cmToFeetIn, feetInToCm, kgToLb, lbToKg } from '../lib/format'
 import { todayKey } from '../lib/dates'
 import type { ActivityLevel, Profile, Sex, Units } from '../types'
-import { Disclaimer, GhostButton, PrimaryButton, Stepper } from '../components/ui'
+import { Disclaimer, GhostButton, PrimaryButton, Section, Stepper } from '../components/ui'
 import { useApp } from '../state/store'
 
 const LEVELS: { id: ActivityLevel; title: string; body: string }[] = [
@@ -27,6 +29,9 @@ export function Onboarding() {
   const [activity, setActivity] = useState<ActivityLevel | null>(null)
   const [cap, setCap] = useState(defaultCapFor('keto') ?? 20)
   const [diet, setDiet] = useState<DietId>('keto')
+  const [eatingStyle, setEatingStyle] = useState<EatingStyleId>('omnivore')
+  const [eatingStyleBase, setEatingStyleBase] = useState<EatingStyleBase>('omnivore')
+  const [foodGroups, setFoodGroups] = useState<FoodGroupMap>(groupsFor('omnivore'))
   const [saving, setSaving] = useState(false)
   const feet = cmToFeetIn(heightCm)
 
@@ -42,6 +47,9 @@ export function Onboarding() {
       units,
       activity,
       diet,
+      eatingStyle,
+      eatingStyleBase,
+      foodGroups,
       netCarbCap: cap,
       customProteinG: 120,
       customCarbG: 200,
@@ -137,6 +145,18 @@ export function Onboarding() {
                 <div className={`text-sm ${diet === item.id ? 'text-on-action' : 'text-muted'}`}>{item.blurb}</div>
               </button>
             ))}
+            <Section title={`Eating style · ${eatingStyleName(eatingStyle)}`}>
+              <EatingStyleEditor
+                style={eatingStyle}
+                base={eatingStyleBase}
+                groups={foodGroups}
+                onChange={(next) => {
+                  setEatingStyle(next.eatingStyle)
+                  setEatingStyleBase(next.eatingStyleBase)
+                  setFoodGroups(next.foodGroups)
+                }}
+              />
+            </Section>
             {diet === 'keto' || diet === 'low-carb' ? <NetCarbGoal diet={diet} value={cap} onChange={setCap} /> : null}
           </div>
         ) : null}

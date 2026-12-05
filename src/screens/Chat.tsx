@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { dietRules } from '../data/diets'
+import { eatingStyleName } from '../data/eatingStyle'
 import { isAppChangeRequest } from '../lib/specialist'
 import { useApp } from '../state/store'
 
@@ -9,6 +10,7 @@ export function ChatScreen() {
   const [query, setQuery] = useState('')
   const [busy, setBusy] = useState(false)
   const diet = app.profile ? dietRules(app.profile.diet).name : 'your preset'
+  const style = app.profile ? eatingStyleName(app.profile.eatingStyle) : 'Omnivore'
   const messages = useMemo(() => {
     const q = query.trim().toLowerCase()
     const list = [...app.chat].sort((a, b) => a.createdAt.localeCompare(b.createdAt))
@@ -27,7 +29,7 @@ export function ChatScreen() {
   return (
     <div className="flex min-h-[70vh] flex-col gap-3">
       <h1 id="screen-title" tabIndex={-1} className="text-3xl font-bold">Wellbeing Specialist</h1>
-      <p className="text-muted">Warm, short, and aimed at the {diet} preset. History stays on this device.</p>
+      <p className="text-muted">Warm, short, and aimed at the {diet} preset and the {style} eating style. History stays on this device.</p>
       <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search this chat" aria-label="Search chat" className="min-h-12 w-full rounded-2xl border border-line bg-card px-3" />
       <div className="flex flex-1 flex-col gap-2">
         {messages.length === 0 ? <p className="rounded-3xl bg-card p-4">Ask about today’s food, a symptom, or the preset. One sentence is enough.</p> : null}

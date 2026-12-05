@@ -1,4 +1,5 @@
 import type { DietId } from './diets'
+import { foodAllowed, foodGroupsOf, type EatingStyleId, type FoodGroupMap } from './eatingStyle'
 import { foodById } from './foods'
 import { netOf, scalePer100, sumPortions, type Nutrients } from '../lib/nutrients'
 
@@ -99,13 +100,20 @@ export function recipeMatchesDiet(recipe: Recipe, diet: DietId): boolean {
   return net >= 12 && totals.protein >= 12 && totals.kcal >= 250 && totals.kcal <= 900
 }
 
+export type RecipeStyle = { id: EatingStyleId; groups: FoodGroupMap }
+
+export function recipeAllowed(recipe: Recipe, groups: FoodGroupMap): boolean {
+  return recipe.ingredients.every((item) => foodAllowed(item.foodId, groups))
+}
+
 export function scoreRecipes(
   fridge: { foodId: string; grams: number }[],
   remaining: { kcal: number; netCarbG: number; proteinG: number; carbG?: number },
   diet: DietId = 'keto',
+  style?: RecipeStyle,
 ): ScoredRecipe[] {
   const cap = diet === 'keto' || diet === 'low-carb'
-  return RECIPES.filter((recipe) => recipeMatchesDiet(recipe, diet)).map((recipe) => {
+  return RECIPES.filter((recipe) => recipeMatchesDiet(recipe, diet) && (!style || recipeAllowed(recipe, style.groups))).map((recipe) => {
     const totals = recipeTotals(recipe)
     const net = netOf(totals)
     const carbLeft = cap ? remaining.netCarbG : (remaining.carbG ?? remaining.netCarbG)
@@ -118,7 +126,12 @@ export function scoreRecipes(
     }
     const match = recipe.ingredients.length ? have / recipe.ingredients.length : 0
     const proteinBoost = remaining.proteinG > 30 ? totals.protein / 80 : 0
-    const score = (fridge.length ? match * 3 : 1) + (fits ? 2 : 0) + proteinBoost
+    const plantLean =
+      style?.id === 'flexitarian' &&
+      !recipe.ingredients.some((item) => foodGroupsOf(item.foodId).some((group) => group === 'red_meat' || group === 'poultry'))
+        ? 1.5
+        : 0
+    const score = (fridge.length ? match * 3 : 1) + (fits ? 2 : 0) + proteinBoost + plantLean
     return { recipe, totals, net, fits, match, score }
   }).sort((a, b) => b.score - a.score || a.net - b.net)
 }

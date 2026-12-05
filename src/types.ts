@@ -1,4 +1,5 @@
 import type { DietId } from './data/diets'
+import { choiceFromProfile, type EatingStyleBase, type EatingStyleId, type FoodGroupMap } from './data/eatingStyle'
 import type { Nutrients } from './lib/nutrients'
 
 export type { DietId, MacroKey } from './data/diets'
@@ -44,6 +45,12 @@ export type Profile = {
   units: Units
   activity: ActivityLevel
   diet: DietId
+  /** Named eating style, or custom. Separate from the macro preset. */
+  eatingStyle: EatingStyleId
+  /** Style the custom switches started from. Same as eatingStyle when it is not custom. */
+  eatingStyleBase: EatingStyleBase
+  /** On/off for each food group. Named styles store the canonical map too. */
+  foodGroups: FoodGroupMap
   netCarbCap: number
   customProteinG: number
   customCarbG: number
@@ -334,9 +341,13 @@ export function emptyWellness(date: string): Wellness {
 }
 
 export function normalizeProfile(profile: Profile): Profile {
+  const choice = choiceFromProfile(profile)
   return {
     ...profile,
     diet: profile.diet ?? 'keto',
+    eatingStyle: choice.eatingStyle,
+    eatingStyleBase: choice.eatingStyleBase,
+    foodGroups: choice.foodGroups,
     customProteinG: profile.customProteinG ?? 120,
     customCarbG: profile.customCarbG ?? 200,
     customFatG: profile.customFatG ?? 0,

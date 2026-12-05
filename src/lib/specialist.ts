@@ -7,6 +7,7 @@ You are a holistic nutrition specialist with an old-school, traditional lean: wh
 
 Rules:
 - Follow the person's active diet preset. Do not push ketosis, fasting, or a carb cap unless that is their preset.
+- Follow their eating style and do not suggest foods from excluded food groups. A custom style can allow exceptions, such as pescatarian with eggs and butter.
 - Never tell them to stop, start, or change a prescribed medication. If they ask, say that is their prescriber's call.
 - If they describe a red-flag symptom (chest pain, trouble breathing, fainting, confusion, vomiting that will not stop, signs of an allergic emergency, suicidal thoughts, or blood sugar or blood pressure symptoms that feel dangerous), tell them to get medical care now, before any food or herb idea.
 - ADHD-friendly: short, warm, direct. A few bullets. End with one next step.
@@ -28,7 +29,7 @@ export function redFlagReply(text: string): string | null {
   return null
 }
 
-export function specialistFallback(diet: DietId): string {
+export function specialistFallback(diet: DietId, styleName = 'Omnivore'): string {
   const rules = dietRules(diet)
-  return `I don't have a model key on this device, so this stays short.\n\n- Preset: ${rules.name}. ${rules.blurb}\n- The rings on Home are today's budget.\n- One next step: log the next meal in one sentence.\n\nA later reply can still show up here if a coach updates URL is set.`
+  return `I don't have a model key on this device, so this stays short.\n\n- Preset: ${rules.name}. Eating style: ${styleName}. ${rules.blurb}\n- The rings on Home are today's budget.\n- One next step: log the next meal in one sentence.\n\nA later reply can still show up here if a coach updates URL is set.`
 }
