@@ -1,4 +1,7 @@
 import type { Settings } from '../types'
+import { DEFAULT_GROK_MODEL, XAI_CHAT_URL, consumeSseChunk, postChat, readAiError, trimApiKey } from './xai'
+
+export { consumeSseChunk }
 
 export type LessonDraft = {
   topic: string
@@ -73,27 +76,6 @@ const QUESTION_SYSTEM = `Answer in plain language for an adult with ADHD. Respec
 
 export const QUICK_AI_SYSTEM = `You are a nutrition assistant in a food log. Answer in short sentences for one adult. Respect the diet preset and the eating style in the context JSON. Do not suggest foods listed in excluded_food_groups. Use only numbers from that context. You are not a named personal coach. Not medical advice. If they describe chest pain, trouble breathing, fainting, or suicidal thoughts, tell them to get medical care now.`
 
-export function consumeSseChunk(pending: string, chunk: string): { pending: string; deltas: string[] } {
-  const combined = pending + chunk
-  const lines = combined.split('\n')
-  const rest = lines.pop() ?? ''
-  const deltas: string[] = []
-  for (const line of lines) {
-    const trimmed = line.trim()
-    if (!trimmed.startsWith('data:')) continue
-    const data = trimmed.slice(5).trim()
-    if (!data || data === '[DONE]') continue
-    try {
-      const json = JSON.parse(data) as { choices?: { delta?: { content?: string } }[] }
-      const bit = json.choices?.[0]?.delta?.content
-      if (bit) deltas.push(bit)
-    } catch {
-      // A broken SSE line is skipped. The next chunk can continue.
-    }
-  }
-  return { pending: rest, deltas }
-}
-
 export function parseModelJson(text: string): unknown {
   const trimmed = text.trim()
   const fence = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/)
@@ -123,31 +105,34 @@ export async function streamProviderChat(
   let base = ''
   let key = ''
   let model = ''
-  if (settings.aiProvider === 'grok' && settings.grokApiKey.trim()) {
-    base = 'https://api.x.ai/v1'
-    key = settings.grokApiKey.trim()
-    model = settings.grokModel.trim() || 'grok-4.7'
-  } else if (settings.aiProvider === 'openai' && settings.openaiApiKey.trim()) {
-    base = (settings.openaiBaseUrl.trim() || 'https://api.openai.com/v1').replace(/\/$/, '')
-    key = settings.openaiApiKey.trim()
+  if (settings.aiProvider === 'grok' && trimApiKey(settings.grokApiKey)) {
+    base = XAI_CHAT_URL
+    key = trimApiKey(settings.grokApiKey)
+    model = settings.grokModel.trim() || DEFAULT_GROK_MODEL
+  } else if (settings.aiProvider === 'openai' && trimApiKey(settings.openaiApiKey)) {
+    base = `${(settings.openaiBaseUrl.trim() || 'https://api.openai.com/v1').replace(/\/$/, '')}/chat/completions`
+    key = trimApiKey(settings.openaiApiKey)
     model = settings.openaiModel.trim() || 'gpt-4o-mini'
   } else {
     return null
   }
-  const response = await fetch(`${base}/chat/completions`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
-    body: JSON.stringify({ model, temperature: 0.4, stream: true, messages }),
-    signal: AbortSignal.timeout(40000),
-  })
-  if (!response.ok || !response.body) throw new Error(`AI HTTP ${response.status}`)
+  const response = await postChat({ url: base, apiKey: key, model, messages, stream: true, temperature: 0.4 })
+  if (!response.ok) throw new Error(await readAiError(response))
+  if (!response.body) throw new Error('AI returned an empty stream')
   const reader = response.body.getReader()
   const decoder = new TextDecoder()
   let pending = ''
   let full = ''
   for (;;) {
     const step = await reader.read()
-    if (step.done) break
+    if (step.done) {
+      const tail = consumeSseChunk('', `${pending}\n`)
+      if (tail.deltas.length) {
+        full += tail.deltas.join('')
+        onDelta(full)
+      }
+      break
+    }
     const parsed = consumeSseChunk(pending, decoder.decode(step.value, { stream: true }))
     pending = parsed.pending
     if (parsed.deltas.length) {
@@ -165,20 +150,16 @@ async function chatComplete(
   messages: { role: 'system' | 'user' | 'assistant'; content: string }[],
 ): Promise<string> {
   const root = baseUrl.replace(/\/$/, '')
-  const response = await fetch(`${root}/chat/completions`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify({
-      model,
-      temperature: 0.4,
-      messages,
-    }),
-    signal: AbortSignal.timeout(25000),
+  const response = await postChat({
+    url: `${root}/chat/completions`,
+    apiKey,
+    model,
+    messages,
+    stream: false,
+    temperature: 0.4,
+    timeoutMs: 25000,
   })
-  if (!response.ok) throw new Error(`AI HTTP ${response.status}`)
+  if (!response.ok) throw new Error(await readAiError(response))
   const data = (await response.json()) as { choices?: { message?: { content?: string } }[] }
   const content = data.choices?.[0]?.message?.content
   if (!content) throw new Error('AI returned an empty message')
@@ -190,8 +171,8 @@ function providerCall(settings: Settings, system: string, user: string): Promise
     { role: 'system' as const, content: system },
     { role: 'user' as const, content: user },
   ]
-  if (settings.aiProvider === 'grok' && settings.grokApiKey.trim()) {
-    return chatComplete('https://api.x.ai/v1', settings.grokApiKey.trim(), settings.grokModel.trim() || 'grok-4.7', messages)
+  if (settings.aiProvider === 'grok' && trimApiKey(settings.grokApiKey)) {
+    return chatComplete('https://api.x.ai/v1', trimApiKey(settings.grokApiKey), settings.grokModel.trim() || DEFAULT_GROK_MODEL, messages)
   }
   if (settings.aiProvider === 'openai' && settings.openaiApiKey.trim()) {
     return chatComplete(settings.openaiBaseUrl.trim() || 'https://api.openai.com/v1', settings.openaiApiKey.trim(), settings.openaiModel.trim() || 'gpt-4o-mini', messages)
@@ -219,8 +200,8 @@ export async function specialistReply(
       const data = (await response.json()) as { reply?: string; answer?: string }
       return data.reply || data.answer || null
     }
-    if (settings.aiProvider === 'grok' && settings.grokApiKey.trim()) {
-      return (await chatComplete('https://api.x.ai/v1', settings.grokApiKey.trim(), settings.grokModel.trim() || 'grok-4.7', messages)).trim()
+    if (settings.aiProvider === 'grok' && trimApiKey(settings.grokApiKey)) {
+      return (await chatComplete('https://api.x.ai/v1', trimApiKey(settings.grokApiKey), settings.grokModel.trim() || DEFAULT_GROK_MODEL, messages)).trim()
     }
     if (settings.aiProvider === 'openai' && settings.openaiApiKey.trim()) {
       return (

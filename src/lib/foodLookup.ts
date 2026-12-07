@@ -1,4 +1,5 @@
 import type { Settings, LearnedFood } from '../types'
+import { DEFAULT_GROK_MODEL, postChat, readAiError, trimApiKey } from './xai'
 import type { Nutrients } from './nutrients'
 import type { UnitKind } from './portionUnits'
 
@@ -191,34 +192,33 @@ function hitFromLearned(food: LearnedFood): FoodLookupHit {
 }
 
 export async function requestGrokFood(settings: Settings, query: string, correction: string): Promise<unknown> {
-  const grok = settings.grokApiKey.trim()
-  const openai = settings.openaiApiKey.trim()
+  const grok = trimApiKey(settings.grokApiKey)
+  const openai = trimApiKey(settings.openaiApiKey)
   const target = settings.aiProvider === 'openai' && openai
-    ? { base: (settings.openaiBaseUrl.trim() || 'https://api.openai.com/v1').replace(/\/$/, ''), key: openai, model: settings.openaiModel.trim() || 'gpt-4o-mini' }
+    ? { url: `${(settings.openaiBaseUrl.trim() || 'https://api.openai.com/v1').replace(/\/$/, '')}/chat/completions`, key: openai, model: settings.openaiModel.trim() || 'gpt-4o-mini' }
     : grok
-      ? { base: 'https://api.x.ai/v1', key: grok, model: settings.grokModel.trim() || 'grok-4.7' }
+      ? { url: 'https://api.x.ai/v1/chat/completions', key: grok, model: settings.grokModel.trim() || DEFAULT_GROK_MODEL }
       : openai
-        ? { base: (settings.openaiBaseUrl.trim() || 'https://api.openai.com/v1').replace(/\/$/, ''), key: openai, model: settings.openaiModel.trim() || 'gpt-4o-mini' }
+        ? { url: `${(settings.openaiBaseUrl.trim() || 'https://api.openai.com/v1').replace(/\/$/, '')}/chat/completions`, key: openai, model: settings.openaiModel.trim() || 'gpt-4o-mini' }
         : null
   if (!target) throw new Error('No AI key')
-  const response = await fetch(`${target.base}/chat/completions`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${target.key}` },
-    body: JSON.stringify({
-      model: target.model,
-      temperature: 0,
-      response_format: { type: 'json_object' },
-      messages: [
-        {
-          role: 'system',
-          content: 'Return strict JSON for one food: name, per_100g {kcal, protein, fat, carbs, fiber, sugar, sodium, potassium, magnesium}, net_carbs, density_g_per_ml or null, portions [{label, grams}] such as "1 cup = 240 mL" or "1 slice = 28 g", unit_kind (mass|volume|count|serving), sanity {min_kcal, max_kcal}, confidence 0-1. Per 100 g. Macro calories must be within 15% of kcal.',
-        },
-        { role: 'user', content: correction ? `${query}\nFix: ${correction}` : query },
-      ],
-    }),
-    signal: AbortSignal.timeout(25000),
+  const response = await postChat({
+    url: target.url,
+    apiKey: target.key,
+    model: target.model,
+    messages: [
+      {
+        role: 'system',
+        content: 'Return strict JSON for one food: name, per_100g {kcal, protein, fat, carbs, fiber, sugar, sodium, potassium, magnesium}, net_carbs, density_g_per_ml or null, portions [{label, grams}] such as "1 cup = 240 mL" or "1 slice = 28 g", unit_kind (mass|volume|count|serving), sanity {min_kcal, max_kcal}, confidence 0-1. Per 100 g. Macro calories must be within 15% of kcal.',
+      },
+      { role: 'user', content: correction ? `${query}\nFix: ${correction}` : query },
+    ],
+    stream: false,
+    temperature: 0,
+    json: true,
+    timeoutMs: 25000,
   })
-  if (!response.ok) throw new Error(`AI HTTP ${response.status}`)
+  if (!response.ok) throw new Error(await readAiError(response))
   const data = (await response.json()) as { choices?: { message?: { content?: string } }[] }
   const content = data.choices?.[0]?.message?.content
   if (!content) throw new Error('AI returned an empty message')

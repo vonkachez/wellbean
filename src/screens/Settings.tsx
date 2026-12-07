@@ -3,6 +3,7 @@ import { HIDDEN_LABELS, REMINDER_LABELS, type AiProvider } from '../types'
 import { Disclaimer, GhostButton, PrimaryButton, Sheet } from '../components/ui'
 import { go } from '../lib/router'
 import { createBrowserWipeEnv, eraseDeviceData } from '../lib/wipe'
+import { grokKeyWarning, listGrokModels, testGrokKey, trimApiKey } from '../lib/xai'
 import { useApp } from '../state/store'
 
 export function SettingsScreen() {
@@ -12,6 +13,9 @@ export function SettingsScreen() {
   const [confirmReplace, setConfirmReplace] = useState<string | null>(null)
   const [wipeOpen, setWipeOpen] = useState(false)
   const [erasing, setErasing] = useState(false)
+  const [testingKey, setTestingKey] = useState(false)
+  const [keyResult, setKeyResult] = useState('')
+  const [models, setModels] = useState<string[]>([])
 
   function download(mode: 'data' | 'full') {
     const blob = new Blob([app.exportData(mode)], { type: 'application/json' })
@@ -105,8 +109,32 @@ export function SettingsScreen() {
         </div>
         {settings.aiProvider === 'grok' ? (
           <>
-            <Secret label="Grok API key" value={settings.grokApiKey} onChange={(grokApiKey) => void app.updateSettings({ grokApiKey })} />
-            <Field label="Model" value={settings.grokModel} onChange={(grokModel) => void app.updateSettings({ grokModel })} />
+            <Secret label="Grok API key" value={settings.grokApiKey} onChange={(grokApiKey) => void app.updateSettings({ grokApiKey: trimApiKey(grokApiKey) })} />
+            {grokKeyWarning(settings.grokApiKey) ? <p className="text-sm text-over">{grokKeyWarning(settings.grokApiKey)}</p> : null}
+            <label className="block text-sm font-bold text-muted">
+              Model
+              <select className="mt-1 min-h-12 w-full rounded-2xl border border-line bg-card px-3 text-lg text-ink" value={settings.grokModel} onChange={(event) => void app.updateSettings({ grokModel: event.target.value })}>
+                {[settings.grokModel, ...models.filter((id) => id !== settings.grokModel)].filter(Boolean).map((id) => (
+                  <option key={id} value={id}>{id}</option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              className="min-h-12 rounded-2xl bg-card px-4 font-bold"
+              onClick={() => {
+                setTestingKey(true)
+                setKeyResult('')
+                void testGrokKey(settings.grokApiKey, settings.grokModel).then(async (result) => {
+                  setKeyResult(result.ok ? `OK (${result.model})` : result.message)
+                  if (result.ok) setModels(await listGrokModels(settings.grokApiKey))
+                  setTestingKey(false)
+                })
+              }}
+            >
+              {testingKey ? 'Testing…' : 'Test key'}
+            </button>
+            {keyResult ? <p className="text-sm">{keyResult}</p> : null}
             <p className="text-sm text-muted">The key stays on this device. Anyone who can open the app can read it. A proxy is safer later.</p>
           </>
         ) : null}

@@ -1,6 +1,7 @@
 import type { Settings } from '../types'
 import { foodById, searchFoods } from '../data/foods'
 import { parseModelJson } from './ai'
+import { DEFAULT_GROK_MODEL, postChat, readAiError, trimApiKey } from './xai'
 import type { DraftItem } from './parseFood'
 import { gramsFromMeasure, isLiquidName, type UnitKind, unitKindFor } from './portionUnits'
 
@@ -88,17 +89,17 @@ export function validateFoodParse(value: unknown): AiFoodItem[] {
   })
 }
 
-function provider(settings: Settings): { base: string; key: string; model: string } | null {
-  const grok = settings.grokApiKey.trim()
-  const openai = settings.openaiApiKey.trim()
+function provider(settings: Settings): { url: string; key: string; model: string } | null {
+  const grok = trimApiKey(settings.grokApiKey)
+  const openai = trimApiKey(settings.openaiApiKey)
   if (settings.aiProvider === 'openai' && openai) {
-    return { base: (settings.openaiBaseUrl.trim() || 'https://api.openai.com/v1').replace(/\/$/, ''), key: openai, model: settings.openaiModel.trim() || 'gpt-4o-mini' }
+    return { url: `${(settings.openaiBaseUrl.trim() || 'https://api.openai.com/v1').replace(/\/$/, '')}/chat/completions`, key: openai, model: settings.openaiModel.trim() || 'gpt-4o-mini' }
   }
   if (grok && settings.aiProvider !== 'openai') {
-    return { base: 'https://api.x.ai/v1', key: grok, model: settings.grokModel.trim() || 'grok-4.7' }
+    return { url: 'https://api.x.ai/v1/chat/completions', key: grok, model: settings.grokModel.trim() || DEFAULT_GROK_MODEL }
   }
   if (openai) {
-    return { base: (settings.openaiBaseUrl.trim() || 'https://api.openai.com/v1').replace(/\/$/, ''), key: openai, model: settings.openaiModel.trim() || 'gpt-4o-mini' }
+    return { url: `${(settings.openaiBaseUrl.trim() || 'https://api.openai.com/v1').replace(/\/$/, '')}/chat/completions`, key: openai, model: settings.openaiModel.trim() || 'gpt-4o-mini' }
   }
   return null
 }
@@ -106,21 +107,20 @@ function provider(settings: Settings): { base: string; key: string; model: strin
 async function completeJson(settings: Settings, user: string): Promise<string> {
   const target = provider(settings)
   if (!target) throw new Error('No AI key')
-  const response = await fetch(`${target.base}/chat/completions`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${target.key}` },
-    body: JSON.stringify({
-      model: target.model,
-      temperature: 0,
-      response_format: { type: 'json_object' },
-      messages: [
-        { role: 'system', content: SYSTEM },
-        { role: 'user', content: user },
-      ],
-    }),
-    signal: AbortSignal.timeout(25000),
+  const response = await postChat({
+    url: target.url,
+    apiKey: target.key,
+    model: target.model,
+    messages: [
+      { role: 'system', content: SYSTEM },
+      { role: 'user', content: user },
+    ],
+    stream: false,
+    temperature: 0,
+    json: true,
+    timeoutMs: 25000,
   })
-  if (!response.ok) throw new Error(`AI HTTP ${response.status}`)
+  if (!response.ok) throw new Error(await readAiError(response))
   const data = (await response.json()) as { choices?: { message?: { content?: string } }[] }
   const content = data.choices?.[0]?.message?.content
   if (!content) throw new Error('AI returned an empty message')
