@@ -16,6 +16,7 @@ export function SettingsScreen() {
   const [testingKey, setTestingKey] = useState(false)
   const [keyResult, setKeyResult] = useState('')
   const [models, setModels] = useState<string[]>([])
+  const specialistReady = Boolean(settings.coachWebhookSecret.trim())
 
   function download(mode: 'data' | 'full') {
     const blob = new Blob([app.exportData(mode)], { type: 'application/json' })
@@ -50,7 +51,7 @@ export function SettingsScreen() {
     }
     const key = settings.vapidPublicKey.trim()
     if (!key) {
-      setStatus('Paste the VAPID public key first.')
+      setStatus('Paste the push key under Advanced first.')
       return
     }
     const permission = await Notification.requestPermission()
@@ -67,7 +68,7 @@ export function SettingsScreen() {
       return
     }
     await app.savePushSubscription({ endpoint: json.endpoint, expirationTime: json.expirationTime ?? null, keys: { p256dh: json.keys.p256dh, auth: json.keys.auth } })
-    setStatus(settings.coachWebhookUrl ? 'Subscription sent to the coach webhook.' : 'Subscription saved on this device. It will send when a webhook URL is set.')
+    setStatus(settings.coachWebhookUrl ? 'Subscription sent.' : 'Subscription saved on this device. It will send when a connection address is set.')
   }
 
   return (
@@ -77,7 +78,10 @@ export function SettingsScreen() {
       {status ? <p className="rounded-2xl bg-card px-4 py-3">{status}</p> : null}
 
       <section className="space-y-2">
-        <h2 className="text-xl font-bold">Appearance</h2>
+        <h2 className="text-xl font-bold">Profile & goals</h2>
+        <button type="button" className="min-h-12 w-full rounded-2xl bg-card px-4 text-left font-bold" onClick={() => go('/profile')}>
+          Open profile
+        </button>
         <div className="grid grid-cols-3 gap-2">
           {(['system', 'light', 'dark'] as const).map((theme) => (
             <button key={theme} type="button" className={`min-h-12 rounded-2xl font-bold capitalize ${settings.theme === theme ? 'bg-action text-on-action' : 'bg-card'}`} onClick={() => void app.updateSettings({ theme })}>
@@ -88,106 +92,48 @@ export function SettingsScreen() {
       </section>
 
       <section className="space-y-2">
-        <h2 className="text-xl font-bold">USDA key</h2>
-        <p className="text-sm text-muted">Used when a food is not in the offline table. DEMO_KEY works, with a tight rate limit. Get your own at fdc.nal.usda.gov.</p>
-        <input className="min-h-12 w-full rounded-2xl border border-line bg-card px-3" value={settings.usdaKey} autoComplete="off" aria-label="USDA API key" onChange={(event) => void app.updateSettings({ usdaKey: event.target.value })} />
+        <h2 className="text-xl font-bold">Wellbeing Specialist</h2>
+        <p className="flex items-center gap-2 text-sm">
+          <span className={`inline-block h-3 w-3 rounded-full ${specialistReady ? 'bg-action' : 'bg-line'}`} aria-hidden />
+          {specialistReady ? 'Connected' : 'Not set'}
+        </p>
+        <p className="text-sm text-muted">Messages go to your specialist. Replies come back in this app.</p>
+        <Secret label="Connection secret" value={settings.coachWebhookSecret} onChange={(coachWebhookSecret) => void app.updateSettings({ coachWebhookSecret })} />
       </section>
 
       <section className="space-y-2">
-        <h2 className="text-xl font-bold">Lesson AI</h2>
-        <div className="grid grid-cols-2 gap-2">
-          {([
-            ['none', 'Off'],
-            ['grok', 'Grok'],
-            ['openai', 'OpenAI-compatible'],
-            ['webhook', 'Webhook coach'],
-          ] as [AiProvider, string][]).map(([id, label]) => (
-            <button key={id} type="button" className={`min-h-12 rounded-2xl px-2 text-sm font-bold ${settings.aiProvider === id ? 'bg-action text-on-action' : 'bg-card'}`} onClick={() => void app.updateSettings({ aiProvider: id })}>
-              {label}
-            </button>
-          ))}
-        </div>
-        {settings.aiProvider === 'grok' ? (
-          <>
-            <Secret label="Grok API key" value={settings.grokApiKey} onChange={(grokApiKey) => void app.updateSettings({ grokApiKey: trimApiKey(grokApiKey) })} />
-            {grokKeyWarning(settings.grokApiKey) ? <p className="text-sm text-over">{grokKeyWarning(settings.grokApiKey)}</p> : null}
-            <label className="block text-sm font-bold text-muted">
-              Model
-              <select className="mt-1 min-h-12 w-full rounded-2xl border border-line bg-card px-3 text-lg text-ink" value={settings.grokModel} onChange={(event) => void app.updateSettings({ grokModel: event.target.value })}>
-                {[settings.grokModel, ...models.filter((id) => id !== settings.grokModel)].filter(Boolean).map((id) => (
-                  <option key={id} value={id}>{id}</option>
-                ))}
-              </select>
-            </label>
-            <button
-              type="button"
-              className="min-h-12 rounded-2xl bg-card px-4 font-bold"
-              onClick={() => {
-                setTestingKey(true)
-                setKeyResult('')
-                void testGrokKey(settings.grokApiKey, settings.grokModel).then(async (result) => {
-                  setKeyResult(result.ok ? `OK (${result.model})` : result.message)
-                  if (result.ok) setModels(await listGrokModels(settings.grokApiKey))
-                  setTestingKey(false)
-                })
-              }}
-            >
-              {testingKey ? 'Testing…' : 'Test key'}
-            </button>
-            {keyResult ? <p className="text-sm">{keyResult}</p> : null}
-            <p className="text-sm text-muted">The key stays on this device. Anyone who can open the app can read it. A proxy is safer later.</p>
-          </>
-        ) : null}
-        {settings.aiProvider === 'openai' ? (
-          <>
-            <Field label="Base URL" value={settings.openaiBaseUrl} onChange={(openaiBaseUrl) => void app.updateSettings({ openaiBaseUrl })} />
-            <Secret label="API key" value={settings.openaiApiKey} onChange={(openaiApiKey) => void app.updateSettings({ openaiApiKey })} />
-            <Field label="Model" value={settings.openaiModel} onChange={(openaiModel) => void app.updateSettings({ openaiModel })} />
-          </>
-        ) : null}
-        {settings.aiProvider === 'webhook' ? (
-          <Field label="Lesson URL" value={settings.lessonWebhookUrl} onChange={(lessonWebhookUrl) => void app.updateSettings({ lessonWebhookUrl })} />
-        ) : null}
-      </section>
-
-      <section className="space-y-2">
-        <h2 className="text-xl font-bold">Coach webhook</h2>
-        <Field label="Webhook URL" value={settings.coachWebhookUrl} onChange={(coachWebhookUrl) => void app.updateSettings({ coachWebhookUrl })} />
-        <Secret label="Secret, stays on this device" value={settings.coachWebhookSecret} onChange={(coachWebhookSecret) => void app.updateSettings({ coachWebhookSecret })} />
-        <div className="rounded-2xl bg-paper p-3">
-          <h3 className="font-bold">Reply channel</h3>
-          {app.replyChannel ? (
-            <>
-              <p className="mt-2 break-all text-sm">Topic: {app.replyChannel.topic}</p>
-              <p className="mt-1 break-all text-sm">Key: {app.replyChannel.key_b64}</p>
-              <p className="mt-1 text-sm text-muted">The key is also sent to the coach webhook when the channel is created or reset. It stays on this device.</p>
-            </>
-          ) : (
-            <p className="mt-2 text-sm text-muted">A topic and encryption key are created the first time you message the Wellbeing Specialist.</p>
-          )}
-          <GhostButton className="mt-3" onClick={() => void app.resetReplyChannel()}>Reset reply channel</GhostButton>
-        </div>
-        <div className="grid grid-cols-2 gap-2">
-          {(['hmac', 'bearer'] as const).map((mode) => (
-            <button key={mode} type="button" className={`min-h-12 rounded-2xl font-bold ${settings.webhookAuth === mode ? 'bg-action text-on-action' : 'bg-card'}`} onClick={() => void app.updateSettings({ webhookAuth: mode })}>
-              {mode === 'hmac' ? 'HMAC header' : 'Bearer token'}
-            </button>
-          ))}
-        </div>
-        <p className="text-sm text-muted">HMAC sends X-Hub-Signature-256. Bearer sends Authorization. The endpoint does not use X-Signature. If the browser blocks the request, WellBean retries without custom headers and puts the signature in the body.</p>
-        <Field label="Coach updates URL" value={settings.coachFeedUrl} onChange={(coachFeedUrl) => void app.updateSettings({ coachFeedUrl })} />
-        <label className="flex min-h-12 items-center gap-3">
-          <input type="checkbox" checked={settings.ignoreCoachAdjustments} onChange={(event) => void app.updateSettings({ ignoreCoachAdjustments: event.target.checked })} />
-          Ignore coach number changes
-        </label>
-        <div className="flex gap-2">
-          <GhostButton onClick={() => void app.refreshCoach().then(setStatus)}>Check coach</GhostButton>
-        </div>
+        <h2 className="text-xl font-bold">Grok AI</h2>
+        <p className="text-sm text-muted">Powers Quick AI, smart logging, and daily lessons.</p>
+        <Secret
+          label="API key"
+          value={settings.grokApiKey}
+          onChange={(grokApiKey) => {
+            const next = trimApiKey(grokApiKey)
+            void app.updateSettings(next && settings.aiProvider === 'none' ? { grokApiKey: next, aiProvider: 'grok' } : { grokApiKey: next })
+          }}
+        />
+        {grokKeyWarning(settings.grokApiKey) ? <p className="text-sm text-over">{grokKeyWarning(settings.grokApiKey)}</p> : null}
+        <button
+          type="button"
+          className="min-h-12 rounded-2xl bg-card px-4 font-bold"
+          onClick={() => {
+            setTestingKey(true)
+            setKeyResult('')
+            void testGrokKey(settings.grokApiKey, settings.grokModel).then(async (result) => {
+              setKeyResult(result.ok ? `OK (${result.model})` : result.message)
+              if (result.ok) setModels(await listGrokModels(settings.grokApiKey))
+              setTestingKey(false)
+            })
+          }}
+        >
+          {testingKey ? 'Testing…' : 'Test key'}
+        </button>
+        {keyResult ? <p className="text-sm">{keyResult}</p> : null}
       </section>
 
       <section className="space-y-3">
         <h2 className="text-xl font-bold">Reminders</h2>
-        <p className="text-sm text-muted">Few, and off during quiet hours. Local reminders fire when the app or the service worker is awake. Real push needs the VAPID key and a backend.</p>
+        <p className="text-sm text-muted">A few reminders, quiet overnight.</p>
         <GhostButton
           onClick={() =>
             void Notification.requestPermission().then((result) => {
@@ -225,32 +171,91 @@ export function SettingsScreen() {
             />
           </div>
         ))}
-        <Field label="VAPID public key" value={settings.vapidPublicKey} onChange={(vapidPublicKey) => void app.updateSettings({ vapidPublicKey })} />
-        <GhostButton onClick={() => void connectPush()}>Connect push</GhostButton>
       </section>
 
-      <section className="space-y-2">
-        <h2 className="text-xl font-bold">Show on this device</h2>
-        <p className="text-sm text-muted">Hidden items stay in your backup. They leave the screens and their reminders.</p>
-        {HIDDEN_LABELS.map((item) => (
-          <label key={item.key} className="flex min-h-12 items-center gap-3">
-            <input type="checkbox" checked={!settings.hidden[item.key]} onChange={(event) => void app.updateSettings({ hidden: { ...settings.hidden, [item.key]: !event.target.checked } })} />
-            {item.label}
+      <details className="space-y-4 rounded-3xl bg-card p-4">
+        <summary className="min-h-12 cursor-pointer text-xl font-bold">Advanced</summary>
+        <div className="space-y-4 pt-2">
+          <Field label="Connection address" value={settings.coachWebhookUrl} onChange={(coachWebhookUrl) => void app.updateSettings({ coachWebhookUrl })} />
+          <div className="grid grid-cols-2 gap-2">
+            {(['hmac', 'bearer'] as const).map((mode) => (
+              <button key={mode} type="button" className={`min-h-12 rounded-2xl font-bold ${settings.webhookAuth === mode ? 'bg-action text-on-action' : 'bg-paper'}`} onClick={() => void app.updateSettings({ webhookAuth: mode })}>
+                {mode === 'hmac' ? 'Signed header' : 'Bearer token'}
+              </button>
+            ))}
+          </div>
+          <p className="text-sm text-muted">Signed header sends X-Hub-Signature-256. Bearer sends Authorization. If the browser blocks the request, WellBean retries and puts the signature in the body.</p>
+          <Field label="Updates address" value={settings.coachFeedUrl} onChange={(coachFeedUrl) => void app.updateSettings({ coachFeedUrl })} />
+          <label className="flex min-h-12 items-center gap-3">
+            <input type="checkbox" checked={settings.ignoreCoachAdjustments} onChange={(event) => void app.updateSettings({ ignoreCoachAdjustments: event.target.checked })} />
+            Ignore specialist number changes
           </label>
-        ))}
-      </section>
-
-      <section className="space-y-2">
-        <h2 className="text-xl font-bold">Specialist voice</h2>
-        <textarea className="min-h-40 w-full rounded-2xl border border-line bg-card p-3" aria-label="Specialist prompt" value={settings.specialistPrompt} onChange={(event) => void app.updateSettings({ specialistPrompt: event.target.value })} />
-      </section>
-      <section className="space-y-2">
-        <h2 className="text-xl font-bold">Backup</h2>
+          <GhostButton onClick={() => void app.refreshCoach().then(setStatus)}>Check for updates</GhostButton>
+          <div className="rounded-2xl bg-paper p-3">
+            <h3 className="font-bold">Reply channel</h3>
+            {app.replyChannel ? (
+              <>
+                <p className="mt-2 break-all text-sm">Topic: {app.replyChannel.topic}</p>
+                <p className="mt-1 break-all text-sm">Key: {app.replyChannel.key_b64}</p>
+                <p className="mt-1 text-sm text-muted">The key is also sent with your connection when the channel is created or reset. It stays on this device.</p>
+              </>
+            ) : (
+              <p className="mt-2 text-sm text-muted">A topic and encryption key are created the first time you message the Wellbeing Specialist.</p>
+            )}
+            <GhostButton className="mt-3" onClick={() => void app.resetReplyChannel()}>Reset reply channel</GhostButton>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            {([
+              ['none', 'Off'],
+              ['grok', 'Grok'],
+              ['openai', 'OpenAI-compatible'],
+              ['webhook', 'Lesson address'],
+            ] as [AiProvider, string][]).map(([id, label]) => (
+              <button key={id} type="button" className={`min-h-12 rounded-2xl px-2 text-sm font-bold ${settings.aiProvider === id ? 'bg-action text-on-action' : 'bg-paper'}`} onClick={() => void app.updateSettings({ aiProvider: id })}>
+                {label}
+              </button>
+            ))}
+          </div>
+          <label className="block text-sm font-bold text-muted">
+            Grok model
+            <select className="mt-1 min-h-12 w-full rounded-2xl border border-line bg-paper px-3 text-lg text-ink" value={settings.grokModel} onChange={(event) => void app.updateSettings({ grokModel: event.target.value })}>
+              {[settings.grokModel, ...models.filter((id) => id !== settings.grokModel)].filter(Boolean).map((id) => (
+                <option key={id} value={id}>{id}</option>
+              ))}
+            </select>
+          </label>
+          <Field label="OpenAI-compatible address" value={settings.openaiBaseUrl} onChange={(openaiBaseUrl) => void app.updateSettings({ openaiBaseUrl })} />
+          <Secret label="OpenAI-compatible key" value={settings.openaiApiKey} onChange={(openaiApiKey) => void app.updateSettings({ openaiApiKey: trimApiKey(openaiApiKey) })} />
+          <Field label="OpenAI-compatible model" value={settings.openaiModel} onChange={(openaiModel) => void app.updateSettings({ openaiModel })} />
+          <Field label="Lesson address" value={settings.lessonWebhookUrl} onChange={(lessonWebhookUrl) => void app.updateSettings({ lessonWebhookUrl })} />
+          <label className="block text-sm font-bold text-muted">
+            USDA key
+            <input className="mt-1 min-h-12 w-full rounded-2xl border border-line bg-paper px-3 text-lg text-ink" value={settings.usdaKey} autoComplete="off" aria-label="USDA API key" onChange={(event) => void app.updateSettings({ usdaKey: event.target.value })} />
+          </label>
+          <p className="text-sm text-muted">Used when a food is not in the offline table. DEMO_KEY works, with a tight rate limit.</p>
+          <Field label="Push key" value={settings.vapidPublicKey} onChange={(vapidPublicKey) => void app.updateSettings({ vapidPublicKey })} />
+          <GhostButton onClick={() => void connectPush()}>Connect push</GhostButton>
+          <div className="space-y-2">
+            <h3 className="text-lg font-bold">Show on this device</h3>
+            <p className="text-sm text-muted">Hidden items stay in your backup. They leave the screens and their reminders.</p>
+            {HIDDEN_LABELS.map((item) => (
+              <label key={item.key} className="flex min-h-12 items-center gap-3">
+                <input type="checkbox" checked={!settings.hidden[item.key]} onChange={(event) => void app.updateSettings({ hidden: { ...settings.hidden, [item.key]: !event.target.checked } })} />
+                {item.label}
+              </label>
+            ))}
+          </div>
+          <div className="space-y-2">
+            <h3 className="text-lg font-bold">Specialist voice</h3>
+            <textarea className="min-h-40 w-full rounded-2xl border border-line bg-paper p-3" aria-label="Specialist prompt" value={settings.specialistPrompt} onChange={(event) => void app.updateSettings({ specialistPrompt: event.target.value })} />
+          </div>
+          <div className="space-y-2">
+            <h3 className="text-lg font-bold">Backup</h3>
         <div className="flex flex-wrap gap-2">
           <GhostButton onClick={() => download('data')}>Download logs</GhostButton>
           <GhostButton onClick={() => download('full')}>Full backup</GhostButton>
         </div>
-        <p className="text-sm text-muted">A full backup includes API keys and the webhook secret. Logs-only does not.</p>
+        <p className="text-sm text-muted">A full backup includes API keys and the connection secret. Logs-only does not.</p>
         <label className="block font-bold">
           Import JSON
           <input type="file" accept="application/json" className="mt-2 block w-full" onChange={(event) => { const file = event.target.files?.[0]; if (file) void onFile(file) }} />
@@ -273,9 +278,9 @@ export function SettingsScreen() {
             </div>
           </div>
         ) : null}
-      </section>
-      <section className="space-y-3">
-        <h2 className="text-xl font-bold">Learned foods</h2>
+          </div>
+          <div className="space-y-3">
+            <h3 className="text-lg font-bold">Learned foods</h3>
         <p className="text-sm text-muted">Foods Grok looked up are saved on this device. Edit or delete them here. The next log uses the saved version offline.</p>
         {app.learnedFoods.length === 0 ? <p className="rounded-2xl bg-card px-3 py-3 text-muted">None yet.</p> : null}
         {app.learnedFoods.map((food) => (
@@ -290,7 +295,9 @@ export function SettingsScreen() {
             </label>
           </div>
         ))}
-      </section>
+          </div>
+        </div>
+      </details>
       <Disclaimer />
 
       <section className="space-y-3 rounded-3xl border border-[#9d341f] p-4">
@@ -333,7 +340,7 @@ export function SettingsScreen() {
           <li>Lessons</li>
           <li>Chat history</li>
           <li>API keys</li>
-          <li>Webhook secret and settings</li>
+          <li>Connection secret and settings</li>
         </ul>
         <button type="button" className="mt-4 min-h-12 font-bold text-carb underline" onClick={() => download('full')}>
           Export my data first

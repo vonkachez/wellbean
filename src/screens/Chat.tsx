@@ -1,7 +1,5 @@
 import { useMemo, useState } from 'react'
 import { Markdown } from '../components/ui'
-import { dietRules } from '../data/diets'
-import { eatingStyleName } from '../data/eatingStyle'
 import { isAppChangeRequest } from '../lib/specialist'
 import { go } from '../lib/router'
 import type { ChatMessage } from '../types'
@@ -40,8 +38,6 @@ function SpecialistTab() {
   const [askChange, setAskChange] = useState(false)
   const [sending, setSending] = useState(false)
   const ready = Boolean(app.settings.coachWebhookUrl.trim() && app.settings.coachWebhookSecret.trim())
-  const diet = app.profile ? dietRules(app.profile.diet).name : 'your preset'
-  const style = app.profile ? eatingStyleName(app.profile.eatingStyle) : 'Omnivore'
   const messages = useMemo(() => [...app.chat].sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [app.chat])
   const waiting = specialistWaiting(messages)
 
@@ -58,18 +54,18 @@ function SpecialistTab() {
   return (
     <div className="flex flex-1 flex-col gap-3">
       <h1 id="screen-title" tabIndex={-1} className="text-3xl font-bold">Wellbeing Specialist</h1>
-      <p className="text-muted">Your coach, for the {diet} preset and the {style} eating style. Replies usually take about 1–3 min. History stays on this device.</p>
+      <p className="text-muted">Your personal Wellbeing Specialist • replies in 1–3 min</p>
       {ready ? null : (
         <div className="rounded-3xl bg-card p-4">
-          <p className="font-bold">Add the coach webhook secret</p>
-          <p className="mt-1 text-muted">This tab sends to the coach webhook in Settings. It does not call an AI API.</p>
+          <p className="font-bold">Add your connection secret</p>
+          <p className="mt-1 text-muted">Set it under Wellbeing Specialist in Settings.</p>
           <button type="button" className="mt-3 min-h-12 rounded-2xl bg-action px-4 font-bold text-on-action" onClick={() => go('/settings')}>
             Open Settings
           </button>
         </div>
       )}
       <div className="flex flex-1 flex-col gap-2">
-        {messages.length === 0 ? <p className="rounded-3xl bg-card p-4">Ask about today’s food, a symptom, or the preset. One sentence is enough.</p> : null}
+        {messages.length === 0 ? <p className="rounded-3xl bg-card p-4">Ask in one sentence.</p> : null}
         {messages.map((message) => (
           <Bubble key={message.id} message={message} onRetry={message.delivery === 'failed' ? () => void app.retrySpecialist(message.id) : undefined} />
         ))}
@@ -135,18 +131,18 @@ function QuickTab() {
   return (
     <div className="flex flex-1 flex-col gap-3">
       <h1 className="text-3xl font-bold">Quick AI</h1>
-      <p className="text-muted">A nutrition assistant with the key from Settings. Instant replies. This is not the Wellbeing Specialist.</p>
+      <p className="text-muted">Instant answers from Grok</p>
       {hasKey ? null : (
         <div className="rounded-3xl bg-card p-4">
-          <p className="font-bold">Add an AI key</p>
-          <p className="mt-1 text-muted">Choose Grok or an OpenAI-compatible provider in Settings.</p>
+          <p className="font-bold">Add your Grok key</p>
+          <p className="mt-1 text-muted">Add your Grok key in Settings.</p>
           <button type="button" className="mt-3 min-h-12 rounded-2xl bg-action px-4 font-bold text-on-action" onClick={() => go('/settings')}>
             Open Settings
           </button>
         </div>
       )}
       <div className="flex flex-1 flex-col gap-2">
-        {messages.length === 0 ? <p className="rounded-3xl bg-card p-4">Ask a short nutrition question. The answer streams as it arrives.</p> : null}
+        {messages.length === 0 ? <p className="rounded-3xl bg-card p-4">Ask a short question.</p> : null}
         {messages.map((message) => (
           <Bubble key={message.id} message={message} />
         ))}

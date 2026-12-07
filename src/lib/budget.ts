@@ -155,18 +155,18 @@ export function computeBudget(input: BudgetInput): Budget {
     if (capDiet && typeof coach.net_carb_cap_g === 'number' && Number.isFinite(coach.net_carb_cap_g)) {
       netCarbG = clamp(coach.net_carb_cap_g, 0, 180)
       carbG = netCarbG
-      notes.push(`Coach set the net carb cap to ${Math.round(netCarbG)} g.`)
+      notes.push(`Your specialist set the net carb cap to ${Math.round(netCarbG)} g.`)
     }
     if (typeof coach.protein_g === 'number' && Number.isFinite(coach.protein_g)) {
       proteinG = clamp(coach.protein_g, 50, maxP)
-      notes.push(`Coach set protein to ${Math.round(proteinG)} g.`)
+      notes.push(`Your specialist set protein to ${Math.round(proteinG)} g.`)
     }
     if (typeof coach.calorie_offset === 'number' && coach.calorie_offset !== 0 && Number.isFinite(coach.calorie_offset)) {
       kcal += coach.calorie_offset
       notes.push(
         coach.calorie_offset < 0
-          ? `Coach lowered the day by ${Math.abs(Math.round(coach.calorie_offset))} kcal.`
-          : `Coach raised the day by ${Math.round(coach.calorie_offset)} kcal.`,
+          ? `Your specialist lowered the day by ${Math.abs(Math.round(coach.calorie_offset))} kcal.`
+          : `Your specialist raised the day by ${Math.round(coach.calorie_offset)} kcal.`,
       )
       if (kcal < floor) {
         kcal = floor

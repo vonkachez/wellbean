@@ -5,7 +5,7 @@ export type CoachChatNote = { id: string; role: 'user' | 'assistant'; text: stri
 export async function fetchCoachFeed(url: string): Promise<{ state: CoachState; chat: CoachChatNote[] } | { error: string }> {
   try {
     const response = await fetch(url)
-    if (!response.ok) return { error: `Coach feed returned HTTP ${response.status}` }
+    if (!response.ok) return { error: `Updates returned HTTP ${response.status}` }
     const data = (await response.json()) as {
       messages?: { id?: string; title?: string; body?: string }[]
       adjustments?: CoachAdjustments
@@ -42,6 +42,6 @@ export async function fetchCoachFeed(url: string): Promise<{ state: CoachState; 
       chat,
     }
   } catch (error) {
-    return { error: error instanceof Error ? error.message : 'Could not read the coach feed' }
+    return { error: error instanceof Error ? error.message : 'Could not read specialist updates' }
   }
 }

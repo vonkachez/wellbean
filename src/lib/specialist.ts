@@ -31,5 +31,5 @@ export function redFlagReply(text: string): string | null {
 
 export function specialistFallback(diet: DietId, styleName = 'Omnivore'): string {
   const rules = dietRules(diet)
-  return `I don't have a model key on this device, so this stays short.\n\n- Preset: ${rules.name}. Eating style: ${styleName}. ${rules.blurb}\n- The rings on Home are today's budget.\n- One next step: log the next meal in one sentence.\n\nA later reply can still show up here if a coach updates URL is set.`
+  return `I don't have a model key on this device, so this stays short.\n\n- Preset: ${rules.name}. Eating style: ${styleName}. ${rules.blurb}\n- The rings on Home are today's budget.\n- One next step: log the next meal in one sentence.\n\nA later reply can still show up here.`
 }

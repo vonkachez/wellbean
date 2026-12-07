@@ -74,7 +74,7 @@ Use only numbers present in the context. Do not invent labs, medicines, or diagn
 
 const QUESTION_SYSTEM = `Answer in plain language for an adult with ADHD. Respect their diet preset and eating style in the context. Do not suggest foods listed in excluded_food_groups. 80 to 140 words. Use only the numbers in the context. If they ask how much of a food, the app already computed the portion separately, so do not invent a different gram amount. No preamble. Not medical advice. Say to check with a doctor if the question is about medicine, blood pressure, or blood sugar.`
 
-export const QUICK_AI_SYSTEM = `You are a nutrition assistant in a food log. Answer in short sentences for one adult. Respect the diet preset and the eating style in the context JSON. Do not suggest foods listed in excluded_food_groups. Use only numbers from that context. You are not a named personal coach. Not medical advice. If they describe chest pain, trouble breathing, fainting, or suicidal thoughts, tell them to get medical care now.`
+export const QUICK_AI_SYSTEM = `You are a nutrition assistant in a food log. Answer in short sentences for one adult. Respect the diet preset and the eating style in the context JSON. Do not suggest foods listed in excluded_food_groups. Use only numbers from that context. You are not a named personal advisor. Not medical advice. If they describe chest pain, trouble breathing, fainting, or suicidal thoughts, tell them to get medical care now.`
 
 export function parseModelJson(text: string): unknown {
   const trimmed = text.trim()
@@ -234,7 +234,7 @@ export async function generateLesson(
         body: JSON.stringify(context),
         signal: AbortSignal.timeout(25000),
       })
-      if (!response.ok) throw new Error(`Lesson webhook HTTP ${response.status}`)
+      if (!response.ok) throw new Error(`Lesson request failed (HTTP ${response.status})`)
       return { lesson: asLesson(await response.json()), source: 'webhook' }
     }
     const pending = providerCall(settings, LESSON_SYSTEM, user)
@@ -303,5 +303,5 @@ export function ruleAnswer(
   if (/weight|stall|plateau|scale/.test(q)) {
     return 'One morning is mostly water. The weekly review compares the smoothed trend with the loss the budget predicted, and it only moves maintenance after several logged days and two weigh-ins.'
   }
-  return `Without an AI key, the reliable answers are the budget math. ${left} Ask how much of a specific food you can have, or add a Grok key, an OpenAI-compatible endpoint, or a coach URL in Settings.`
+  return `Without an AI key, the reliable answers are the budget math. ${left} Ask how much of a specific food you can have, or add a Grok key in Settings.`
 }

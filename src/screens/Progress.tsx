@@ -54,7 +54,7 @@ export function ProgressScreen() {
         )}
         {app.settings.coachWebhookUrl ? (
           <button type="button" className="mt-3 min-h-12 font-bold text-carb" onClick={() => void app.sendDailySummary(today).then(setStatus)}>
-            Send today to coach
+            Send today to your specialist
           </button>
         ) : null}
       </Section>

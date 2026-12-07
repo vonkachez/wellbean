@@ -173,7 +173,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   async function emit(event: EventName, payload: unknown): Promise<string> {
     const current = snap.current.settings
     const url = current.coachWebhookUrl.trim()
-    if (!url) return 'Add a coach webhook URL in Settings first.'
+    if (!url) return 'Add the connection address under Advanced in Settings.'
     const envelope = makeEnvelope(event, payload)
     const database = await db()
     const item: OutboxItem = { id: envelope.id, envelope, attempts: 0 }
@@ -186,7 +186,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const url = current.coachWebhookUrl.trim()
     const database = await db()
     const items = (await database.getAll('outbox')) as OutboxItem[]
-    if (!url) return items.length ? 'Saved on this device. Add a webhook URL to send them.' : 'Nothing waiting to send.'
+    if (!url) return items.length ? 'Saved on this device. Add the connection address under Advanced.' : 'Nothing waiting to send.'
     let last = 'Sent.'
     for (const item of items) {
       const result = await postEvent(url, current.coachWebhookSecret, current.webhookAuth, item.envelope)
@@ -975,7 +975,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
       async refreshCoach() {
         const url = settings.coachFeedUrl.trim()
-        if (!url) return 'Add a coach updates URL first.'
+        if (!url) return 'Add an updates address under Advanced first.'
         const result = await fetchCoachFeed(url)
         if ('error' in result) {
           setCoach((prev) => ({ ...prev, error: result.error }))
@@ -994,7 +994,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           added.push(row)
         }
         if (added.length) setChat((prev) => [...prev, ...added])
-        return added.length ? 'New specialist messages.' : 'Coach updates loaded.'
+        return added.length ? 'New messages from your specialist.' : 'Specialist updates loaded.'
       },
       async dismissCoachMessage(id) {
         const next = { ...coach, dismissed: [...coach.dismissed, id] }

@@ -182,12 +182,12 @@ Cook in enough fat for the food to taste good. Add cheese, avocado, or cream whe
       'One function builds the day. Home, the portion tool, and meal ideas all use it.',
       'Exercise updates calories, fat, a little protein, and electrolytes. Net carbs stay capped.',
       'Weekly reviews move maintenance slowly, at most about 150 kcal a week.',
-      'A coach feed can set calories, the carb cap, or protein, and the profile says so in plain words.',
+      'Your specialist can set calories, the carb cap, or protein, and the profile says so in plain words.',
     ],
     body: `### Fundamentals
 Every screen reads one budget. Your profile and activity level set the base. A walk or a cleaned house updates today's numbers immediately. Food logs spend the budget. The plan screen prefers meals that fit what is left. The weekly review can change the base if your weight trend disagrees with the formula.
 
-Nothing here is stored on a server. The budget is recomputed on this device from your profile, today's activity, and any coach adjustment you have allowed.
+Nothing here is stored on a server. The budget is recomputed on this device from your profile, today's activity, and any specialist adjustment you have allowed.
 
 ### How it works
 The order is fixed.
@@ -197,7 +197,7 @@ Third, add the learned offset from weekly reviews, if there is one. That offset 
 Fourth, if your goal is meaningfully below your current weight, take a 15 percent cut. Near the goal, use maintenance. Above the goal, add about 10 percent. Then apply the floors.
 Fifth, set net carbs to your cap and protein from goal weight. Give the remaining calories to fat.
 Sixth, add today's logged activity on top. Calories go up, fat takes most of them, protein takes a little, net carbs stay capped, and electrolyte targets rise.
-Seventh, if a coach feed has set a calorie offset, a carb cap, or a protein target, apply it and show it on your profile.
+Seventh, if your specialist has set a calorie offset, a carb cap, or a protein target, apply it and show it on your profile.
 
 ### Why it matters
 If the rings move after a walk, that is the design. If two screens disagreed, one of them would be wrong. There is one function that builds the day.

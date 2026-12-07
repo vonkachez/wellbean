@@ -117,7 +117,6 @@ export function Home({ onOpenLesson }: { onOpenLesson: () => void }) {
     proteinG: budget.target.proteinG - consumed.protein,
   }, profile.diet, { id: profile.eatingStyle, groups: profile.foodGroups })
   const nextMeal = ideas.find((idea) => idea.fits) ?? ideas[0]
-  const second = coachMessage ? 'coach' : nudge ? 'nudge' : nextMeal ? 'meal' : null
 
   return (
     <div className="space-y-4">
@@ -139,67 +138,9 @@ export function Home({ onOpenLesson }: { onOpenLesson: () => void }) {
           {darkNow ? <Sun className="mx-auto" /> : <Moon className="mx-auto" />}
         </button>
       </header>
-      {offline ? <p className="rounded-2xl bg-card px-4 py-3 text-sm">Offline. Logging still works from the food table on this device.</p> : null}
-      {!app.settings.hidden.weight && latest ? (
-        <p className="text-lg">
-          Trend {formatWeight(latest.trend, profile.units)}
-          {weekAgo && latest.date !== weekAgo.date ? ` · ${formatWeight(latest.trend - weekAgo.trend, profile.units)} vs the earlier trend` : ''}
-        </p>
-      ) : null}
-      <button type="button" className="w-full rounded-2xl bg-card px-4 py-3 text-left" onClick={() => setStyleOpen(true)}>
-        <span className="text-sm font-bold uppercase tracking-wide text-muted">
-          {dietRules(profile.diet).name} · {eatingStyleName(profile.eatingStyle)}
-        </span>
-        <span className="mt-1 block text-sm text-ink">{eatingStyleHint(profile)}</span>
-        <span className="mt-1 block text-sm font-bold text-carb">Tap to change eating style</span>
-      </button>
-      <InstallCard />
+      {offline ? <p className="rounded-2xl bg-card px-4 py-3 text-sm">Offline. Logging still works.</p> : null}
       <MacroRings consumed={consumed} target={budget.target} />
-      {!app.settings.hidden.electrolytes && dietRules(profile.diet).showSodiumOnHome ? (
-        <button type="button" className="w-full rounded-3xl bg-card p-4 text-left" onClick={() => setElectrolytesOpen((open) => !open)}>
-          <MiniBar label="Sodium" value={consumed.sodium} max={budget.target.sodiumMg} color="var(--carb)" />
-          {electrolytesOpen ? (
-            <div className="mt-3 space-y-3">
-              <MiniBar label="Potassium" value={consumed.potassium} max={budget.target.potassiumMg} color="var(--protein)" />
-              <MiniBar label="Magnesium" value={consumed.magnesium} max={budget.target.magnesiumMg} color="var(--fat)" />
-            </div>
-          ) : (
-            <p className="mt-2 text-sm text-muted">Tap for potassium and magnesium.</p>
-          )}
-        </button>
-      ) : null}
-      <button type="button" className="w-full rounded-3xl bg-card p-4 text-left" onClick={() => go('/chat')}>
-        <div className="text-sm font-bold uppercase tracking-wide text-muted">Wellbeing Specialist</div>
-        <div className="mt-1 text-xl font-bold">Ask in a sentence</div>
-        <p className="text-muted">Short answers for the {dietRules(profile.diet).name} preset and the {eatingStyleName(profile.eatingStyle)} eating style. Saved on this device.</p>
-      </button>
-      {!app.settings.hidden.lessons ? (
-        <button type="button" className="w-full rounded-3xl bg-card p-4 text-left" onClick={onOpenLesson}>
-          <div className="text-sm font-bold uppercase tracking-wide text-muted">Today's lesson</div>
-          <div className="mt-1 text-2xl font-bold">{writing && !lesson ? 'Writing today’s lesson…' : lesson?.topic ?? 'Preparing today’s lesson'}</div>
-          {lesson ? <p className="mt-1 text-muted">{lesson.why}</p> : null}
-        </button>
-      ) : null}
-      {second === 'coach' && coachMessage ? (
-        <div className="rounded-3xl bg-card p-4">
-          <div className="text-sm font-bold uppercase tracking-wide text-muted">From your coach</div>
-          {coachMessage.title ? <div className="mt-1 text-xl font-bold">{coachMessage.title}</div> : null}
-          <p className="mt-1">{coachMessage.body}</p>
-          <button type="button" className="mt-3 min-h-12 font-bold text-carb" onClick={() => void app.dismissCoachMessage(coachMessage.id)}>
-            Dismiss
-          </button>
-        </div>
-      ) : null}
-      {second === 'nudge' && nudge ? (
-        <div className="rounded-3xl bg-card p-4">
-          <div className="text-xl font-bold">{nudge.title}</div>
-          <p className="mt-1 text-muted">{nudge.body}</p>
-          <button type="button" className="mt-3 min-h-12 font-bold text-carb" onClick={() => void app.dismissNudge(nudge.id)}>
-            Got it
-          </button>
-        </div>
-      ) : null}
-      {second === 'meal' && nextMeal ? (
+      {nextMeal ? (
         <div className="rounded-3xl bg-card p-4">
           <div className="text-sm font-bold uppercase tracking-wide text-muted">Next meal</div>
           <div className="mt-1 text-xl font-bold">{nextMeal.recipe.name}</div>
@@ -216,6 +157,68 @@ export function Home({ onOpenLesson }: { onOpenLesson: () => void }) {
           </div>
         </div>
       ) : null}
+      {!app.settings.hidden.lessons ? (
+        <button type="button" className="w-full rounded-3xl bg-card p-4 text-left" onClick={onOpenLesson}>
+          <div className="text-sm font-bold uppercase tracking-wide text-muted">Today's lesson</div>
+          <div className="mt-1 text-2xl font-bold">{writing && !lesson ? 'Writing today’s lesson…' : lesson?.topic ?? 'Preparing today’s lesson'}</div>
+          {lesson ? <p className="mt-1 text-muted">{lesson.why}</p> : null}
+        </button>
+      ) : null}
+      <details className="rounded-3xl bg-card p-4">
+        <summary className="min-h-12 cursor-pointer text-lg font-bold">More today</summary>
+        <div className="mt-3 space-y-3">
+          {!app.settings.hidden.weight && latest ? (
+            <p className="text-lg">
+              Trend {formatWeight(latest.trend, profile.units)}
+              {weekAgo && latest.date !== weekAgo.date ? ` · ${formatWeight(latest.trend - weekAgo.trend, profile.units)} vs the earlier trend` : ''}
+            </p>
+          ) : null}
+          <button type="button" className="w-full rounded-2xl bg-paper px-4 py-3 text-left" onClick={() => setStyleOpen(true)}>
+            <span className="text-sm font-bold uppercase tracking-wide text-muted">
+              {dietRules(profile.diet).name} · {eatingStyleName(profile.eatingStyle)}
+            </span>
+            <span className="mt-1 block text-sm text-ink">{eatingStyleHint(profile)}</span>
+            <span className="mt-1 block text-sm font-bold text-carb">Tap to change eating style</span>
+          </button>
+          <InstallCard />
+          {!app.settings.hidden.electrolytes && dietRules(profile.diet).showSodiumOnHome ? (
+            <button type="button" className="w-full rounded-3xl bg-paper p-4 text-left" onClick={() => setElectrolytesOpen((open) => !open)}>
+              <MiniBar label="Sodium" value={consumed.sodium} max={budget.target.sodiumMg} color="var(--carb)" />
+              {electrolytesOpen ? (
+                <div className="mt-3 space-y-3">
+                  <MiniBar label="Potassium" value={consumed.potassium} max={budget.target.potassiumMg} color="var(--protein)" />
+                  <MiniBar label="Magnesium" value={consumed.magnesium} max={budget.target.magnesiumMg} color="var(--fat)" />
+                </div>
+              ) : (
+                <p className="mt-2 text-sm text-muted">Tap for potassium and magnesium.</p>
+              )}
+            </button>
+          ) : null}
+          <button type="button" className="w-full rounded-3xl bg-paper p-4 text-left" onClick={() => go('/chat')}>
+            <div className="text-sm font-bold uppercase tracking-wide text-muted">Wellbeing Specialist</div>
+            <div className="mt-1 text-xl font-bold">Ask in a sentence</div>
+          </button>
+          {coachMessage ? (
+            <div className="rounded-3xl bg-paper p-4">
+              <div className="text-sm font-bold uppercase tracking-wide text-muted">From your specialist</div>
+              {coachMessage.title ? <div className="mt-1 text-xl font-bold">{coachMessage.title}</div> : null}
+              <p className="mt-1">{coachMessage.body}</p>
+              <button type="button" className="mt-3 min-h-12 font-bold text-carb" onClick={() => void app.dismissCoachMessage(coachMessage.id)}>
+                Dismiss
+              </button>
+            </div>
+          ) : null}
+          {nudge ? (
+            <div className="rounded-3xl bg-paper p-4">
+              <div className="text-xl font-bold">{nudge.title}</div>
+              <p className="mt-1 text-muted">{nudge.body}</p>
+              <button type="button" className="mt-3 min-h-12 font-bold text-carb" onClick={() => void app.dismissNudge(nudge.id)}>
+                Got it
+              </button>
+            </div>
+          ) : null}
+        </div>
+      </details>
       <Sheet open={styleOpen} title="Eating style" onClose={() => setStyleOpen(false)}>
         <EatingStyleEditor
           style={profile.eatingStyle}
